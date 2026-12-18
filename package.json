@@ -1,14 +1,15 @@
 {
   "name": "h-canvas-comfyui",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "files": [
     "dist",
-    "plugin.json"
+    "plugin.json",
+    "README.md"
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/core.mjs"
+    "test": "node test/core.test.mjs && node test/png-extract.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"

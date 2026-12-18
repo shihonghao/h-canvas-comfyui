@@ -1,22 +1,64 @@
-import { Panel, setup } from "./panel";
+import { createElement } from "react";
+import { comfyChannelProvider, COMFY_PROVIDER_ID } from "./channel/provider";
+import { WorkflowIcon } from "./components/icons";
+import { ComfyMonitorAction } from "./components/monitor-action";
+import { WORKFLOWS_PAGE_ID } from "./components/navigation";
+import { ComfyWorkflowsPage } from "./pages/workflows-page";
+import { setup } from "./setup";
+import styles from "./styles.css?inline";
+import type { PluginContext } from "./types";
+
+const MONITOR_ACTION_ID = "h-canvas-comfyui:monitor";
+
+type ApplicationActionTarget = {
+  variant?: "default" | "canvas";
+  region?: "status" | "canvas-leading";
+};
 
 export default {
   setup,
+  css: styles,
   contributions: [
     {
-      point: { id: "builtin:settings" },
-      id: "h-canvas-comfyui:config",
-      value: { id: "h-canvas-comfyui:config", title: "工作流与任务", Content: Panel },
+      point: { id: "builtin:channel-providers" },
+      id: COMFY_PROVIDER_ID,
+      value: comfyChannelProvider,
     },
     {
-      point: { id: "builtin:call-scripts" },
-      id: "h-canvas-comfyui:image",
+      point: { id: "builtin:pages" },
+      id: WORKFLOWS_PAGE_ID,
       value: {
-        name: "ComfyUI 原生生图",
-        description: "选单张，在新空图片节点引用原图。模型名须与已确认工作流一致。",
-        capability: "image",
-        source:
-          'async function main({model,baseUrl,prompt,systemPrompt,images,signal,utils}){return globalThis[Symbol.for("h-canvas-comfyui.run.v1")]({model,baseUrl,prompt,systemPrompt,images,signal,utils})}',
+        id: WORKFLOWS_PAGE_ID,
+        title: "ComfyUI 工作流",
+        icon: createElement(WorkflowIcon, { size: 16 }),
+        navigation: true,
+        Content: ComfyWorkflowsPage,
+      },
+    },
+    {
+      point: { id: "builtin:application-actions" },
+      id: MONITOR_ACTION_ID,
+      value: {
+        transform({
+          ctx,
+          target,
+          items,
+        }: {
+          ctx: PluginContext;
+          target: ApplicationActionTarget;
+          items: readonly any[];
+        }) {
+          if (target?.variant !== "canvas" || target?.region !== "status") {
+            return items;
+          }
+          const monitorItem = {
+            id: MONITOR_ACTION_ID,
+            title: "ComfyUI 显存与队列监控",
+            type: "content" as const,
+            content: createElement(ComfyMonitorAction, { ctx }),
+          };
+          return [monitorItem, ...items.filter((item) => item?.id !== MONITOR_ACTION_ID)];
+        },
       },
     },
   ],
