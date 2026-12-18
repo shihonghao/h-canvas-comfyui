@@ -1,0 +1,13 @@
+{
+  "name": "canvas-plugin-comfy-bridge",
+  "version": "1.0.0",
+  "type": "module",
+  "files": [
+    "dist",
+    "plugin.json"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/core.mjs"
+  }
+}

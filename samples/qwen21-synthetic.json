@@ -1,0 +1,305 @@
+{
+  "508": {
+    "_meta": {
+      "title": "UNet Loader"
+    },
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "synthetic/polish_unet.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "509": {
+    "_meta": {
+      "title": "AuraFlow Sampling"
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "model": [
+        "508",
+        0
+      ],
+      "sampling": "flow",
+      "shift": 5
+    }
+  },
+  "512": {
+    "_meta": {
+      "title": "CLIP Loader"
+    },
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "synthetic/polish_clip.safetensors",
+      "device": "default",
+      "type": "synthetic_image"
+    }
+  },
+  "517": {
+    "_meta": {
+      "title": "VAE Loader"
+    },
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "synthetic/polish_vae.safetensors"
+    }
+  },
+  "799": {
+    "_meta": {
+      "title": "LoRA Loader A"
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "lora_name": "synthetic/lora_a.safetensors",
+      "model": [
+        "509",
+        0
+      ],
+      "strength_model": 0.4,
+      "strength_clip": 0.4
+    }
+  },
+  "800": {
+    "_meta": {
+      "title": "LoRA Loader B"
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "lora_name": "synthetic/lora_b.safetensors",
+      "model": [
+        "799",
+        0
+      ],
+      "strength_model": 0.3,
+      "strength_clip": 0.3
+    }
+  },
+  "unet": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "qwen/qwen_image_2.1_unet_synthetic.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "clip": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen/qwen_image_2.1_clip_synthetic.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    }
+  },
+  "vae": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen/qwen_image_2.1_vae_synthetic.safetensors"
+    }
+  },
+  "cache": {
+    "class_type": "QwenImage21Cache",
+    "inputs": {
+      "device": "auto",
+      "dtype": "default",
+      "model": [
+        "unet",
+        0
+      ]
+    }
+  },
+  "encode": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "prompt": "Edit the scene in <image1> with soft natural lighting and clean composition.",
+      "negative_prompt": "",
+      "resolution": 0,
+      "clip": [
+        "clip",
+        0
+      ],
+      "vae": [
+        "vae",
+        0
+      ],
+      "images.image_1": [
+        "ref_1",
+        0
+      ]
+    }
+  },
+  "guider": {
+    "class_type": "CFGGuider",
+    "inputs": {
+      "cfg": 1,
+      "model": [
+        "cache",
+        0
+      ],
+      "positive": [
+        "encode",
+        0
+      ],
+      "negative": [
+        "encode",
+        1
+      ]
+    }
+  },
+  "sampler": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "sigmas": {
+    "class_type": "ManualSigmas",
+    "inputs": {
+      "sigmas": "1.0, 0.9, 0.75, 0.5, 0.25, 0"
+    }
+  },
+  "noise": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 42
+    }
+  },
+  "sample": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "noise",
+        0
+      ],
+      "guider": [
+        "guider",
+        0
+      ],
+      "sampler": [
+        "sampler",
+        0
+      ],
+      "sigmas": [
+        "sigmas",
+        0
+      ],
+      "latent_image": [
+        "encode",
+        2
+      ]
+    }
+  },
+  "decode": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "sample",
+        0
+      ],
+      "vae": [
+        "vae",
+        0
+      ]
+    }
+  },
+  "save": {
+    "class_type": "SaveImageAdvanced",
+    "inputs": {
+      "filename_prefix": "synthetic/qwen21_edit",
+      "format": "png",
+      "format.bit_depth": "8-bit",
+      "format.input_color_space": "sRGB",
+      "format.channels": "auto",
+      "images": [
+        "decode",
+        0
+      ]
+    }
+  },
+  "ref_1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "placeholder_ref.png"
+    }
+  },
+  "p_pos": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "synthetic positive polish prompt, clean detail, soft daylight",
+      "clip": [
+        "512",
+        0
+      ]
+    }
+  },
+  "p_neg": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "synthetic negative prompt, blur, artifact, watermark",
+      "clip": [
+        "512",
+        0
+      ]
+    }
+  },
+  "p_enc": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "decode",
+        0
+      ],
+      "vae": [
+        "517",
+        0
+      ]
+    }
+  },
+  "p_ksampler": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 42,
+      "steps": 20,
+      "cfg": 2.5,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 0.3,
+      "model": [
+        "800",
+        0
+      ],
+      "positive": [
+        "p_pos",
+        0
+      ],
+      "negative": [
+        "p_neg",
+        0
+      ],
+      "latent_image": [
+        "p_enc",
+        0
+      ]
+    }
+  },
+  "p_dec": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "p_ksampler",
+        0
+      ],
+      "vae": [
+        "517",
+        0
+      ]
+    }
+  },
+  "p_save": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "synthetic/qwen21_polish",
+      "images": [
+        "p_dec",
+        0
+      ]
+    }
+  }
+}
