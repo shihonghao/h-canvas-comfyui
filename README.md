@@ -1,20 +1,20 @@
-# infinite-canvas-comfyui-bridge
+# h-canvas-comfyui
 
-面向 [Infinite Canvas](https://github.com/shihonghao/infinite-canvas) 的独立 ComfyUI 渠道桥接插件（`canvas-plugin-comfy-bridge`）。无需修改宿主代码，即可在纯 Web 端 Infinite Canvas 中导入 ComfyUI API JSON 工作流、绑定提示词/参考图/输出节点槽位，并以标准模型渠道的方式发起单张图生图调用。
+面向 [H-Canvas](https://github.com/shihonghao/h-canvas) 的独立 ComfyUI 渠道桥接插件（`canvas-plugin-comfy-bridge`）。无需修改宿主代码，即可在纯 Web 端 H-Canvas 中导入 ComfyUI API JSON 工作流、绑定提示词/参考图/输出节点槽位，并以标准模型渠道的方式发起单张图生图调用。
 
-## Infinite Canvas 集合
+## H-Canvas 集合
 
-本仓库属于 `infinite-canvas-suite` 三仓集合：
+本仓库属于 `h-canvas-suite` 三仓集合：
 
 | 仓库 | 角色 | 说明 |
 | --- | --- | --- |
-| [shihonghao/infinite-canvas](https://github.com/shihonghao/infinite-canvas) | 画布本体 | 开源 AI 创作无限画布工作台（Web / CLI / Desktop） |
-| [shihonghao/infinite-canvas-comfyui-bridge](https://github.com/shihonghao/infinite-canvas-comfyui-bridge) | ComfyUI 渠道独立插件（本仓库） | 零宿主改动接入原生 ComfyUI API 工作流 |
-| [shihonghao/infinite-canvas-muse-bridge](https://github.com/shihonghao/infinite-canvas-muse-bridge) | 远端白名单代理与 Flow 伴侣 | 面向远程 Agent 的白名单安全代理与 Google Flow 手动伴侣插件 |
+| [shihonghao/h-canvas](https://github.com/shihonghao/h-canvas) | 画布本体 | 开源 AI 创作无限画布工作台（Web / CLI / Desktop） |
+| [shihonghao/h-canvas-comfyui](https://github.com/shihonghao/h-canvas-comfyui) | ComfyUI 渠道独立插件（本仓库） | 零宿主改动接入原生 ComfyUI API 工作流 |
+| [shihonghao/h-canvas-muse-bridge](https://github.com/shihonghao/h-canvas-muse-bridge) | 远端白名单代理与 Flow 伴侣 | 面向远程 Agent 的白名单安全代理与 Google Flow 手动伴侣插件 |
 
 ## 核心功能
 
-- **零宿主改动**：通过 Infinite Canvas 插件 API v3 注册设置面板（`settings`）与生图调用脚本（`callScripts`）。
+- **零宿主改动**：通过 H-Canvas 插件 API v3 注册设置面板（`settings`）与生图调用脚本（`callScripts`）。
 - **原生 ComfyUI 接入**：支持免鉴权、`Bearer`、`X-API-Key` 三种连接模式，启动前通过 `/system_stats` 连通性校验。
 - **工作流槽位识别与复核**：导入 ComfyUI **API JSON**（非编辑器 JSON），自动启发式排序正向提示词、参考图（`LoadImage`）与输出节点（`SaveImage` / `SaveImageAdvanced` / `PreviewImage*`），支持双输出编码节点（如 `TextEncodeQwenImage21`）的正负向隔离，须人工逐项核对确认后保存。
 - **本地模型清单桥接**：在插件内生成临时 `blob:` 清单供宿主 `/v1/models` 拉取模型名，拉取后切回原生服务地址，不要求 ComfyUI 服务端实现 OpenAI 模型列表接口。
@@ -38,20 +38,20 @@
 
 ## 构建与打包
 
-构建依赖 Infinite Canvas 仓库内的 `@infinite-canvas/plugin-sdk`（与宿主工作台保持一致的 SDK 构建工具）。
+构建依赖 H-Canvas 仓库内的 `@infinite-canvas/plugin-sdk`（与宿主工作台保持一致的 SDK 构建工具）。
 
-1. 先在本地克隆并安装 [shihonghao/infinite-canvas](https://github.com/shihonghao/infinite-canvas) 的依赖：
+1. 先在本地克隆并安装 [shihonghao/h-canvas](https://github.com/shihonghao/h-canvas) 的依赖：
 
 ```bash
-git clone https://github.com/shihonghao/infinite-canvas.git
-cd infinite-canvas
+git clone https://github.com/shihonghao/h-canvas.git
+cd h-canvas
 pnpm install --frozen-lockfile
 ```
 
 2. 在本仓库根目录链接宿主的 `node_modules`（包含 `@infinite-canvas/plugin-sdk`），然后构建并打包 `.tgz`：
 
 ```bash
-ln -s /path/to/infinite-canvas/packages/workbench/node_modules node_modules
+ln -s /path/to/h-canvas/packages/workbench/node_modules node_modules
 node build.mjs && npm pack
 ```
 
@@ -67,11 +67,11 @@ node test/core.mjs
 
 测试覆盖地址校验、API JSON 与凭据字段拦截、槽位校验、脱敏合成 Qwen 2.1 25 节点工作流解析与双输出正负向评分、缺失节点/缺失模型错误提取、600 秒轮询边界与鉴权令牌字符校验。
 
-## 在 Infinite Canvas 中安装与使用
+## 在 H-Canvas 中安装与使用
 
 ### 1. 安装插件
 
-打开 Infinite Canvas（纯 Web 版），进入 **设置 → 插件 → 插件安装 → 上传插件包**，选择构建生成的 `canvas-plugin-comfy-bridge-1.0.0.tgz`。安装后进入 **我的插件 → ComfyUI 工作流 → 设置**。
+打开 H-Canvas（纯 Web 版），进入 **设置 → 插件 → 插件安装 → 上传插件包**，选择构建生成的 `canvas-plugin-comfy-bridge-1.0.0.tgz`。安装后进入 **我的插件 → ComfyUI 工作流 → 设置**。
 
 ### 2. 配置 ComfyUI 连接
 
