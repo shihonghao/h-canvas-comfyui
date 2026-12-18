@@ -61,14 +61,12 @@ export function parse(input) {
 }
 
 async function inflateZlib(compressed) {
-  if (typeof DecompressionStream !== "undefined") {
-    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate"));
-    const buf = await new Response(stream).arrayBuffer();
-    return new Uint8Array(buf);
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("DecompressionStream unavailable");
   }
-  // Node.js fallback if DecompressionStream is unavailable
-  const { inflateSync } = await import("node:zlib");
-  return new Uint8Array(inflateSync(compressed));
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const buf = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buf);
 }
 
 function assignMetadata(target, keyword, text) {
