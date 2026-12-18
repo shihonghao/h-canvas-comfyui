@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { address, parse, choices, check, validate, generate, Notice } from "./core.mjs";
-const bridge = Symbol.for("comfy-bridge.run.v1");
+const bridge = Symbol.for("h-canvas-comfyui.run.v1");
 let credential,
   listing,
   queue = Promise.resolve();

@@ -1,6 +1,6 @@
 # h-canvas-comfyui
 
-面向 [H-Canvas](https://github.com/shihonghao/h-canvas) 的独立 ComfyUI 渠道桥接插件（`canvas-plugin-comfy-bridge`）。无需修改宿主代码，即可在纯 Web 端 H-Canvas 中导入 ComfyUI API JSON 工作流、绑定提示词/参考图/输出节点槽位，并以标准模型渠道的方式发起单张图生图调用。
+面向 [H-Canvas](https://github.com/shihonghao/h-canvas) 的独立 ComfyUI 渠道桥接插件（`h-canvas-comfyui`）。无需修改宿主代码，即可在纯 Web 端 H-Canvas 中导入 ComfyUI API JSON 工作流、绑定提示词/参考图/输出节点槽位，并以标准模型渠道的方式发起单张图生图调用。
 
 ## H-Canvas 集合
 
@@ -50,7 +50,7 @@ npm pack
 
 （也可使用 `pnpm install` 替代 `npm install`，或直接执行 `node build.mjs` 替代 `npm run build`。）
 
-执行成功后会在当前目录生成可上传安装的插件包 `canvas-plugin-comfy-bridge-1.0.0.tgz`（以及构建产物 `dist/client.js` 和 `dist/client.js.files.json`）。
+执行成功后会在当前目录生成可上传安装的插件包 `h-canvas-comfyui-1.0.0.tgz`（以及构建产物 `dist/client.js` 和 `dist/client.js.files.json`）。
 
 ## 单元测试
 
@@ -66,7 +66,7 @@ node test/core.mjs
 
 ### 1. 安装插件
 
-打开 H-Canvas（纯 Web 版），进入 **设置 → 插件 → 插件安装 → 上传插件包**，选择构建生成的 `canvas-plugin-comfy-bridge-1.0.0.tgz`。安装后进入 **我的插件 → ComfyUI 工作流 → 设置**。
+打开 H-Canvas（纯 Web 版），进入 **设置 → 插件 → 插件安装 → 上传插件包**，选择构建生成的 `h-canvas-comfyui-1.0.0.tgz`。安装后进入 **我的插件 → ComfyUI 工作流 → 设置**。
 
 ### 2. 配置 ComfyUI 连接
 
@@ -108,7 +108,7 @@ node test/core.mjs
 
 ## 已知限制与注意事项
 
-- **仅限纯 Web 浏览器环境**：调用脚本通过同页 JS 环境的 `Symbol.for("comfy-bridge.run.v1")` 与插件共享运行时与内存令牌，不支持将脚本转交跨进程服务端（如 CLI / Desktop 后端模型服务）执行。
+- **仅限纯 Web 浏览器环境**：调用脚本通过同页 JS 环境的 `Symbol.for("h-canvas-comfyui.run.v1")` 与插件共享运行时与内存令牌，不支持将脚本转交跨进程服务端（如 CLI / Desktop 后端模型服务）执行。
 - **单服务配置与内存令牌**：同一浏览器来源仅保存一个 ComfyUI 服务地址与鉴权模式；令牌仅驻留当前页面内存，刷新页面、停用或卸载后需重新输入。插件与同页代码共享运行环境，请勿混装不可信插件。
 - **HTTP/1.1 复用连接断流重放风险**：复用 HTTP/1.1 连接向 `/prompt` 提交时，如果服务端收单后未返回任何响应字节即断开连接，Chromium 可能透明重放该请求导致重复入队。若遇到「提交状态未知」或超时，请先核对服务端队列与历史记录，**切勿直接重试**。
 - **在途切离节点回填限制**：生成在途期间请勿切离当前节点。在原版画布中切离在途生成节点后，刷新前不会自动回填结果（界面停留在「生成中」，刷新后变为中断）；如已切离，可在插件设置「已受理的任务」查看 `prompt_id` 并到服务端核对。
