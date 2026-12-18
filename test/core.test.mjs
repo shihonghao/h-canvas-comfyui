@@ -602,3 +602,142 @@ console.log("PASS auth token non-ASCII/newline/whitespace validation");
   assert.equal(promptSubmitted, 0, "recoverPromptResult must NEVER resubmit /prompt");
   console.log("PASS /free, /object_info fallback & read-only recoverPromptResult");
 }
+
+// 6. 阶段 5A 回归：P4（回显凭据的 prompt_id 拦截）、P5（URL 参考图独立无鉴权安全 fetch）、G1（无关 ComfySwitchNode 不被改写）、G2（显式 outputNodeId 不误取其他节点预览）
+{
+  // P4: /prompt 返回包含当前内存令牌的 prompt_id -> 绝不落盘 recordJob、绝不在错误文案中回显令牌、/prompt 仅调 1 次
+  const secretTok = "review-secret-bearer-token-99";
+  let promptCalls = 0;
+  let recordedJobs = [];
+  globalThis.fetch = async (url) => {
+    const pathname = new URL(url).pathname;
+    if (pathname === "/prompt") {
+      promptCalls += 1;
+      return Response.json({ prompt_id: secretTok });
+    }
+    throw Error("P4 must abort before /history or /view, got " + pathname);
+  };
+  const p4Wf = {
+    id: "wf-p4",
+    name: "P4 工作流",
+    category: "t2i",
+    graph: {
+      pos: { class_type: "CLIPTextEncode", inputs: { text: "hi" }, _meta: { title: "prompt" } },
+      save: { class_type: "SaveImage", inputs: { images: ["pos", 0] }, _meta: { title: "output_image" } },
+    },
+    slots: { prompt: ["pos", "text"], images: [], output: "save" },
+    overrideSize: false,
+    randomizeSeed: false,
+    confirmed: true,
+  };
+  await assert.rejects(
+    () =>
+      generateWithWorkflow(
+        { base: config.base, mode: "bearer", channelId: "ch-p4" },
+        secretTok,
+        p4Wf,
+        { prompt: "test p4", images: [], options: { count: 1 } },
+        { recordJob: async (j) => recordedJobs.push(j), enableWs: false },
+      ),
+    (err) => err instanceof Notice && /敏感信息/.test(err.message) && !err.message.includes(secretTok),
+  );
+  assert.equal(recordedJobs.length, 0, "P4 must NOT persist credential-echoing prompt_id");
+  assert.equal(promptCalls, 1, "P4 must NOT resubmit /prompt");
+  console.log("PASS P4 credential-echoing prompt_id blocked without persistence or echo");
+
+  // P5: HTTP(S) URL 参考图必须使用独立无鉴权安全 fetch（redirect:error, credentials:omit, cache:no-store, referrerPolicy:no-referrer, signal, 无 Authorization/X-API-Key）
+  const p5Fetches = [];
+  const ac = new AbortController();
+  globalThis.fetch = async (url, init) => {
+    const href = String(url);
+    p5Fetches.push({ href, init });
+    if (href === "https://example.com/ref.png") {
+      return new Response(new Blob(["pngbytes"], { type: "image/png" }), { status: 200 });
+    }
+    const pathname = new URL(href).pathname;
+    if (pathname === "/upload/image") return Response.json({ name: "ref.png" });
+    if (pathname === "/prompt") return Response.json({ prompt_id: "p5-job" });
+    if (pathname === "/history/p5-job") {
+      return Response.json({ "p5-job": { outputs: { "13": { images: [{ filename: "ok.png" }] } } } });
+    }
+    if (pathname === "/view") return new Response(new Blob(["out"], { type: "image/png" }));
+    throw Error("unexpected " + href);
+  };
+  const p5Wf = {
+    id: "wf-p5",
+    name: "P5 图生图",
+    category: "i2i",
+    graph: a.graph,
+    slots: { prompt: ["10", "text"], images: [["11", "image"]], output: "13" },
+    overrideSize: false,
+    randomizeSeed: false,
+    confirmed: true,
+  };
+  await generateWithWorkflow(
+    { base: config.base, mode: "bearer", channelId: "ch-p5" },
+    "channel-secret-token",
+    p5Wf,
+    {
+      prompt: "test p5",
+      images: ["https://example.com/ref.png"],
+      options: { count: 1 },
+      signal: ac.signal,
+    },
+    { recordJob: async () => {}, enableWs: false },
+  );
+  const firstCall = p5Fetches[0];
+  assert.equal(firstCall.href, "https://example.com/ref.png");
+  assert.equal(firstCall.init.redirect, "error");
+  assert.equal(firstCall.init.credentials, "omit");
+  assert.equal(firstCall.init.cache, "no-store");
+  assert.equal(firstCall.init.referrerPolicy, "no-referrer");
+  assert.equal(firstCall.init.signal, ac.signal);
+  const firstHeaders = new Headers(firstCall.init.headers);
+  assert.equal(firstHeaders.has("authorization"), false, "P5 third-party image fetch must NOT leak Authorization");
+  assert.equal(firstHeaders.has("x-api-key"), false, "P5 third-party image fetch must NOT leak X-API-Key");
+  console.log("PASS P5 URL reference image uses isolated unauthenticated safe fetch");
+
+  // G1: 无关 ComfySwitchNode（原值 false）在零参考图且未覆写尺寸时必须保持 false
+  const g1Graph = {
+    pos: { class_type: "CLIPTextEncode", inputs: { text: "hello" }, _meta: { title: "prompt" } },
+    styleA: { class_type: "StyleNode", inputs: { mode: "a" } },
+    styleB: { class_type: "StyleNode", inputs: { mode: "b" } },
+    unrelatedSwitch: {
+      class_type: "ComfySwitchNode",
+      inputs: { switch: false, on_true: ["styleA", 0], on_false: ["styleB", 0] },
+    },
+    save: { class_type: "SaveImage", inputs: { images: ["unrelatedSwitch", 0] }, _meta: { title: "output_image" } },
+  };
+  const g1Bound = applyRuntimeBindings(
+    g1Graph,
+    { prompt: ["pos", "text"], images: [], output: "save" },
+    { prompt: "hello", refImages: [] },
+  );
+  assert.equal(g1Bound.unrelatedSwitch.inputs.switch, false, "G1 unrelated ComfySwitchNode must NOT be flipped");
+  console.log("PASS G1 unrelated ComfySwitchNode preserved");
+
+  // G2: 显式指定 outputNodeId="13" 无图而节点 "4" 有图时，必须报错且绝不误取节点 "4" 的图片；旧记录无 outputNodeId 时才回退扫描
+  globalThis.fetch = async (url) => {
+    const pathname = new URL(url).pathname;
+    if (pathname === "/history/g2-job") {
+      return Response.json({
+        "g2-job": {
+          status: { completed: true, status_str: "success" },
+          outputs: {
+            "4": { images: [{ filename: "preview_4.png" }] },
+          },
+        },
+      });
+    }
+    if (pathname === "/view") return new Response(new Blob(["preview"], { type: "image/png" }));
+    throw Error("unexpected " + pathname);
+  };
+  await assert.rejects(
+    () => recoverPromptResult(config, "", "g2-job", "13"),
+    (err) => err instanceof Notice && /#13/.test(err.message) && /未取得图片/.test(err.message),
+  );
+  const legacyRecovered = await recoverPromptResult(config, "", "g2-job", "");
+  assert.equal(legacyRecovered.status, "completed");
+  assert.equal(legacyRecovered.filename, "preview_4.png");
+  console.log("PASS G2 recoverPromptResult strictly honors explicit outputNodeId");
+}

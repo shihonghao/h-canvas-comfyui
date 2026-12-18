@@ -61,6 +61,9 @@ export function TaskHistoryDrawer({ open, channelId, baseUrl, authMode, onClose 
       }
     } catch (err) {
       const msg = err instanceof Notice ? err.message : "查回失败，请检查网络、地址与当前内存令牌";
+      if (err instanceof Notice && /未取得图片/.test(err.message)) {
+        await updateJobStatus(job.promptId, "failed");
+      }
       setRecoveredMap((prev) => ({ ...prev, [job.promptId]: { message: msg } }));
     } finally {
       setCheckingId(null);

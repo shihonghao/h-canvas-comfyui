@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { inferDefaultSlots } from "../core/index.mjs";
+import { address, assertNoWorkflowCredentials, inferDefaultSlots } from "../core/index.mjs";
+import { pruneVaultForChannels } from "./credential-vault";
 import {
   readAuthMode,
   type ChannelProviderModel,
@@ -20,6 +21,9 @@ export type WorkspaceState = {
   workflows: ComfyWorkflowRecord[];
   jobs: ComfyAcceptedJob[];
   channels: ComfyChannelMeta[];
+  /** 仅包含经宿主 onChannelsSync 确认的当前活跃渠道，供监控微件使用 */
+  liveChannels: ComfyChannelMeta[];
+  hasLiveSync: boolean;
 };
 
 let storageRef: PluginStorage | null = null;
@@ -28,7 +32,18 @@ let state: WorkspaceState = {
   workflows: [],
   jobs: [],
   channels: [],
+  liveChannels: [],
+  hasLiveSync: false,
 };
+
+function sanitizeChannelBaseUrl(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    return address(raw);
+  } catch {
+    return "";
+  }
+}
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 let jobWriteQueue: Promise<unknown> = Promise.resolve();
@@ -117,15 +132,21 @@ export async function initWorkspaceStore(storage: PluginStorage): Promise<void> 
     : [];
 
   let jobs = Array.isArray(rawJobs) ? rawJobs : [];
+  let dirtyMirrorCleaned = false;
   const channels = Array.isArray(rawChannels)
     ? rawChannels
         .filter((c) => c && typeof c.id === "string" && c.id)
-        .map((c) => ({
-          id: String(c.id),
-          name: String(c.name || "ComfyUI"),
-          baseUrl: String(c.baseUrl || ""),
-          authMode: readAuthMode({ authMode: c.authMode }),
-        }))
+        .map((c) => {
+          const rawUrl = String(c.baseUrl || "");
+          const safeUrl = sanitizeChannelBaseUrl(rawUrl);
+          if (rawUrl && safeUrl !== rawUrl) dirtyMirrorCleaned = true;
+          return {
+            id: String(c.id),
+            name: String(c.name || "ComfyUI"),
+            baseUrl: safeUrl,
+            authMode: readAuthMode({ authMode: c.authMode }),
+          };
+        })
     : [];
 
   // 兼容平滑读取 v1 旧存储（仅只读迁移，不破坏旧键）
@@ -152,12 +173,14 @@ export async function initWorkspaceStore(storage: PluginStorage): Promise<void> 
     }
   }
 
-  // 若在初始化完成前宿主已通过 listModels 同步了渠道，合并而非覆盖
-  const mergedChannels = [...channels];
-  for (const existing of state.channels) {
-    const idx = mergedChannels.findIndex((c) => c.id === existing.id);
-    if (idx >= 0) mergedChannels[idx] = existing;
-    else mergedChannels.push(existing);
+  // 若宿主已通过 onChannelsSync 同步过活跃渠道，以 liveChannels 为准；否则合并安全镜像
+  const mergedChannels = state.hasLiveSync ? [...state.liveChannels] : [...channels];
+  if (!state.hasLiveSync) {
+    for (const existing of state.channels) {
+      const idx = mergedChannels.findIndex((c) => c.id === existing.id);
+      if (idx >= 0) mergedChannels[idx] = existing;
+      else mergedChannels.push(existing);
+    }
   }
 
   setState({
@@ -166,6 +189,10 @@ export async function initWorkspaceStore(storage: PluginStorage): Promise<void> 
     jobs,
     channels: mergedChannels,
   });
+
+  if (dirtyMirrorCleaned || state.hasLiveSync) {
+    scheduleChannelPersist();
+  }
 }
 
 export function disposeWorkspaceStore() {
@@ -174,7 +201,7 @@ export function disposeWorkspaceStore() {
     channelPersistTimer = null;
   }
   storageRef = null;
-  state = { ready: false, workflows: [], jobs: [], channels: [] };
+  state = { ready: false, workflows: [], jobs: [], channels: [], liveChannels: [], hasLiveSync: false };
   emit();
 }
 
@@ -190,14 +217,55 @@ function scheduleChannelPersist() {
 }
 
 /**
- * 同步宿主渠道的非敏感公开元数据（仅 id / name / baseUrl / authMode，绝不存令牌）。
+ * 接收宿主 onChannelsSync 下发的当前活跃 ComfyUI 渠道快照：
+ * - 严格按 address() 过滤合法地址，非法地址绝不入镜像
+ * - 对被删除或切换主机/鉴权模式的渠道立即清理纯内存凭据保险箱
+ * - 同步更新 liveChannels 与持久化镜像，保留 workflows_v2 以防误删丢失
+ */
+export function syncLiveChannels(hostChannels: readonly ModelChannelSnapshot[]) {
+  const nextLive: ComfyChannelMeta[] = [];
+  const vaultMap = new Map<string, { base: string; mode: ComfyChannelMeta["authMode"] }>();
+  for (const ch of hostChannels || []) {
+    if (!ch?.id) continue;
+    const authMode = readAuthMode(ch.providerConfig);
+    const safeBase = sanitizeChannelBaseUrl(ch.baseUrl);
+    nextLive.push({
+      id: ch.id,
+      name: ch.name || "ComfyUI",
+      baseUrl: safeBase,
+      authMode,
+    });
+    vaultMap.set(ch.id, { base: safeBase, mode: authMode });
+  }
+
+  pruneVaultForChannels(vaultMap);
+
+  let nextWorkflows = state.workflows;
+  if (nextLive.length > 0 && state.workflows.some((w) => !w.channelId)) {
+    nextWorkflows = state.workflows.map((w) => (w.channelId ? w : { ...w, channelId: nextLive[0].id }));
+    if (storageRef) void storageRef.set(WORKFLOWS_KEY, nextWorkflows).catch(() => {});
+  }
+
+  setState({
+    liveChannels: nextLive,
+    hasLiveSync: true,
+    channels: nextLive,
+    workflows: nextWorkflows,
+  });
+  scheduleChannelPersist();
+}
+
+/**
+ * 同步单个宿主渠道的非敏感公开元数据（仅在地址合法时写入 baseUrl，绝不存非法地址或令牌）。
  */
 export function syncChannelMeta(channel: ModelChannelSnapshot) {
   if (!channel?.id) return;
+  const safeBase = sanitizeChannelBaseUrl(channel.baseUrl);
+  const existing = state.channels.find((c) => c.id === channel.id);
   const nextMeta: ComfyChannelMeta = {
     id: channel.id,
     name: channel.name || "ComfyUI",
-    baseUrl: channel.baseUrl || "",
+    baseUrl: safeBase || (channel.baseUrl?.trim() ? existing?.baseUrl || "" : ""),
     authMode: readAuthMode(channel.providerConfig),
   };
   const idx = state.channels.findIndex((c) => c.id === nextMeta.id);
@@ -208,9 +276,11 @@ export function syncChannelMeta(channel: ModelChannelSnapshot) {
     }
     const nextList = state.channels.slice();
     nextList[idx] = nextMeta;
-    setState({ channels: nextList });
-  } else {
-    // 若存在未绑定 channelId 的旧迁移工作流，自动认领到首个 ComfyUI 渠道
+    const nextLive = state.hasLiveSync
+      ? state.liveChannels.map((c) => (c.id === nextMeta.id ? nextMeta : c))
+      : state.liveChannels;
+    setState({ channels: nextList, liveChannels: nextLive });
+  } else if (!state.hasLiveSync) {
     let nextWorkflows = state.workflows;
     if (state.channels.length === 0 && state.workflows.some((w) => !w.channelId)) {
       nextWorkflows = state.workflows.map((w) => (w.channelId ? w : { ...w, channelId: nextMeta.id }));
@@ -260,6 +330,8 @@ export function getProviderModelsForChannel(channel: ModelChannelSnapshot): Chan
 }
 
 export async function saveWorkflowRecord(record: ComfyWorkflowRecord): Promise<void> {
+  assertNoWorkflowCredentials(record.graph);
+  if (record.originalGraph) assertNoWorkflowCredentials(record.originalGraph);
   const normalized: ComfyWorkflowRecord = {
     ...record,
     category: record.slots.images.length > 0 ? "i2i" : "t2i",

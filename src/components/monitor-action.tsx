@@ -30,7 +30,8 @@ export function ComfyMonitorAction(_props: { ctx: PluginContext }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [popPos, setPopPos] = useState<{ left: number; top: number }>({ left: 12, top: 56 });
 
-  const channels = ws.channels;
+  // P2: 仅轮询经宿主 onChannelsSync 确认的当前活跃渠道，绝不对未经确认或已删除的镜像发探测请求
+  const channels = ws.hasLiveSync ? ws.liveChannels : [];
   const activeChannel: ComfyChannelMeta | null =
     channels.find((c) => c.id === selectedId) || channels[0] || null;
 

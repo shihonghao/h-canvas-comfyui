@@ -8,6 +8,7 @@ import {
   recordAcceptedJob,
   subscribeWorkspace,
   syncChannelMeta,
+  syncLiveChannels,
   updateJobStatus,
 } from "../store/workspace-store";
 import { readAuthMode, type PluginChannelProvider } from "../types";
@@ -41,6 +42,10 @@ export const comfyChannelProvider: PluginChannelProvider = {
       unsubStore();
       unsubVault();
     };
+  },
+
+  onChannelsSync(channels) {
+    syncLiveChannels(channels);
   },
 
   validateModel(channel, modelId) {

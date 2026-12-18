@@ -1,13 +1,45 @@
 import { fail, Notice } from "./errors.mjs";
 
-const CREDENTIAL_KEY_RE =
-  /^(api[_-]?key|authorization|authorization[_-]?header|password|passwd|passphrase|token|access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer[_-]?token|secret|client[_-]?secret|private[_-]?key|secret[_-]?key|credential|credentials|cookie)$/i;
+const STRICT_SENSITIVE_ROOTS = [
+  "authorization",
+  "cookie",
+  "secret",
+  "password",
+  "passwd",
+  "passphrase",
+  "credential",
+  "credentials",
+  "apikey",
+  "accesskey",
+  "privatekey",
+  "secretkey",
+  "sessionkey",
+  "signingkey",
+  "encryptionkey",
+  "masterkey",
+  "bearer",
+];
+const NON_SENSITIVE_TOKEN_KEYS = new Set(["maxtokens", "mintokens", "tokenlimit", "tokencount"]);
+const TOKEN_TIMING_KEY_RE = /^token(?:timeout|ttl)(?:sec|secs|seconds|ms|millis|min|minutes|hours|days)?$/;
 
 const CREDENTIAL_VALUE_PATTERNS = [
   /^\s*Bearer\s+\S+/i,
   /^\s*Basic\s+\S+/i,
   /(?:^|\s)(?:sk|ghp|gho)[-_][A-Za-z0-9_-]{8,}/,
 ];
+
+function isSensitiveCredentialKey(key) {
+  const compact = String(key || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (!compact) return false;
+  if (STRICT_SENSITIVE_ROOTS.some((root) => compact.includes(root))) return true;
+  if (compact.includes("token")) {
+    if (NON_SENSITIVE_TOKEN_KEYS.has(compact) || TOKEN_TIMING_KEY_RE.test(compact)) return false;
+    return true;
+  }
+  return false;
+}
 
 function hasCredentialField(value) {
   if (typeof value === "string") {
@@ -16,9 +48,21 @@ function hasCredentialField(value) {
   if (Array.isArray(value)) return value.some(hasCredentialField);
   if (!value || typeof value !== "object") return false;
   for (const [k, v] of Object.entries(value)) {
-    if (CREDENTIAL_KEY_RE.test(k) || hasCredentialField(v)) return true;
+    if (isSensitiveCredentialKey(k) || hasCredentialField(v)) return true;
   }
   return false;
+}
+
+/**
+ * 递归校验整个工作流图（含 _meta、inputs、任意嵌套对象与数组），拒绝任何凭据字段或凭据值。
+ */
+export function assertNoWorkflowCredentials(graph) {
+  if (!graph || typeof graph !== "object") return;
+  for (const [id, node] of Object.entries(graph)) {
+    if (isSensitiveCredentialKey(id) || hasCredentialField(node)) {
+      fail("拒绝包含凭据字段的工作流，请先移除");
+    }
+  }
 }
 
 /**
@@ -53,10 +97,8 @@ export function parse(input) {
     ) {
       fail(invalid);
     }
-    if (hasCredentialField(n.inputs)) {
-      fail("拒绝包含凭据字段的工作流，请先移除");
-    }
   }
+  assertNoWorkflowCredentials(graph);
   return graph;
 }
 

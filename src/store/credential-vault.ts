@@ -61,6 +61,23 @@ export function clearAllTokens() {
   if (had) emit();
 }
 
+/**
+ * 按宿主当前活跃渠道列表清理凭据保险箱：
+ * - 已删除的 channelId 立即清除
+ * - 仍存在但规范化 baseUrl 或 authMode 已变化的 channelId 立即清除，防止跨主机泄漏旧令牌
+ */
+export function pruneVaultForChannels(liveMap: ReadonlyMap<string, { base: string; mode: AuthMode }>) {
+  let changed = false;
+  for (const [channelId, entry] of [...vault.entries()]) {
+    const live = liveMap.get(channelId);
+    if (!live || live.mode === "none" || live.mode !== entry.mode || live.base !== entry.base) {
+      vault.delete(channelId);
+      changed = true;
+    }
+  }
+  if (changed) emit();
+}
+
 export function getVaultRevision() {
   return revision;
 }

@@ -110,6 +110,42 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     }
   }
 
+  // 收集全部已绑定或标注的参考图与尺寸节点 ID，用于拓扑确认相关 ComfySwitchNode（G1）
+  const refSeedNodeIds = new Set();
+  for (const pair of imageSlots) {
+    if (Array.isArray(pair) && pair[0]) refSeedNodeIds.add(String(pair[0]));
+  }
+  for (const [id, node] of Object.entries(cloned)) {
+    if (!node || typeof node !== "object") continue;
+    const title = typeof node._meta?.title === "string" ? node._meta.title.trim().toLowerCase() : "";
+    if (/^ref_image(_\d+)?$/.test(title)) refSeedNodeIds.add(id);
+  }
+  const sizeSeedNodeIds = new Set();
+  if (Array.isArray(slots?.width) && slots.width[0]) sizeSeedNodeIds.add(String(slots.width[0]));
+  if (Array.isArray(slots?.height) && slots.height[0]) sizeSeedNodeIds.add(String(slots.height[0]));
+
+  // 在剪枝前计算从参考图/尺寸种子节点可达的下游节点集合，仅联动与其拓扑关联的 ComfySwitchNode
+  const downstreamOf = (seedSet) => {
+    const reached = new Set(seedSet);
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      for (const [id, node] of Object.entries(cloned)) {
+        if (reached.has(id) || !node || typeof node !== "object" || !node.inputs) continue;
+        for (const val of Object.values(node.inputs)) {
+          if (Array.isArray(val) && reached.has(String(val[0]))) {
+            reached.add(id);
+            expanded = true;
+            break;
+          }
+        }
+      }
+    }
+    return reached;
+  };
+  const refConnectedNodes = downstreamOf(refSeedNodeIds);
+  const sizeConnectedNodes = downstreamOf(sizeSeedNodeIds);
+
   // 2. 注入已上传的参考图（按槽位顺序 0..N-1）
   const removedNodeIds = new Set();
   for (let i = 0; i < imageSlots.length; i++) {
@@ -248,11 +284,14 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     }
   }
 
-  // 4. 联动设置 ComfySwitchNode（有自定义尺寸或无参考图时 switch=true 走 EmptyLatentImage；否则走参考图 Latent）
+  // 4. 仅联动与参考图或尺寸槽位存在明确拓扑关联的 ComfySwitchNode（绝不改写无关开关）
   const hasCustomSize = params.width !== undefined && params.height !== undefined;
-  for (const node of Object.values(cloned)) {
+  for (const [id, node] of Object.entries(cloned)) {
     if (!node || typeof node !== "object" || !node.inputs) continue;
     if (node.class_type === "ComfySwitchNode" && typeof node.inputs.switch === "boolean") {
+      const linkedToRef = refConnectedNodes.has(id);
+      const linkedToSize = sizeConnectedNodes.has(id);
+      if (!linkedToRef && !(hasCustomSize && linkedToSize)) continue;
       node.inputs.switch = hasCustomSize ? true : refImages.length === 0;
     }
   }

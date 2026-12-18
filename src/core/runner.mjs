@@ -10,7 +10,7 @@ const MULTI_REF_PREFIX_RE = /^参考图片编号：[^\n]+\n\n/;
 const DEFAULT_WAIT_TIMEOUT_MS = 600000;
 const POLL_INTERVAL_MS = 2000;
 
-async function resolveImageBlob(source, customToBlob) {
+async function resolveImageBlob(source, customToBlob, signal) {
   if (typeof customToBlob === "function") {
     return await customToBlob(source);
   }
@@ -33,7 +33,28 @@ async function resolveImageBlob(source, customToBlob) {
     }
     return new Blob([decodeURIComponent(raw)], { type: mime });
   }
-  const resp = await fetch(source);
+  if (source.startsWith("blob:")) {
+    const resp = await fetch(source, { signal });
+    if (!resp.ok) fail("参考图读取失败");
+    return await resp.blob();
+  }
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(source);
+  } catch {
+    fail("参考图地址无效");
+  }
+  if (!["http:", "https:"].includes(parsedUrl.protocol) || parsedUrl.username || parsedUrl.password) {
+    fail("参考图仅支持无凭据的 HTTP(S) 地址");
+  }
+  const resp = await fetch(parsedUrl.href, {
+    method: "GET",
+    redirect: "error",
+    credentials: "omit",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    signal,
+  });
   if (!resp.ok) fail("参考图读取失败");
   return await resp.blob();
 }
@@ -117,7 +138,7 @@ export async function generateWithWorkflow(config, secret, workflow, request, ho
       percent: Math.round(((i + 0.5) / Math.max(1, uploadCount)) * 15),
       label: uploadCount > 1 ? `上传参考图 ${i + 1}/${uploadCount}…` : "上传参考图…",
     });
-    const blob = await resolveImageBlob(inputImages[i], request.utils?.toBlob);
+    const blob = await resolveImageBlob(inputImages[i], request.utils?.toBlob, request.signal);
     const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[blob.type];
     if (!ext) fail("参考图请使用 PNG、JPEG 或 WebP");
     const form = new FormData();
@@ -174,6 +195,9 @@ export async function generateWithWorkflow(config, secret, workflow, request, ho
     const id = accepted?.prompt_id;
     if (typeof id !== "string" || !/^[\w-]+$/.test(id)) {
       fail("提交状态未知，请先查服务端，勿重复提交");
+    }
+    if (secret && id.includes(secret)) {
+      fail("提交状态异常，返回标识含敏感信息，请先查服务端勿重复提交");
     }
     acceptedPromptId = id;
     wsHandle.setPromptId(id);

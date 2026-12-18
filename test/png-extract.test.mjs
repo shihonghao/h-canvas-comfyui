@@ -134,3 +134,43 @@ function buildWebpWithExif(exifText) {
   );
   console.log("PASS credential-bearing JSON & PNG rejected cleanly");
 }
+
+// 7. 阶段 5A 回归 P3：samples/image-A.json 注入 _meta.token 与 inputs.headers["X-API-Key"]（JSON / PNG / WebP 全路径拦截）
+{
+  const fs = await import("node:fs");
+  const baseImageA = JSON.parse(fs.readFileSync(new URL("../samples/image-A.json", import.meta.url), "utf8"));
+
+  const withMetaToken = structuredClone(baseImageA);
+  withMetaToken["10"]._meta = { ...(withMetaToken["10"]._meta || {}), token: "dummy-meta-token-val" };
+
+  const withHeaderApiKey = structuredClone(baseImageA);
+  withHeaderApiKey["10"].inputs.headers = { "X-API-Key": "dummy-header-apikey-val" };
+
+  for (const [label, mutated] of [
+    ["_meta.token", withMetaToken],
+    ['inputs.headers["X-API-Key"]', withHeaderApiKey],
+  ]) {
+    await assert.rejects(
+      () => importWorkflowSource({ name: `${label}.json`, text: JSON.stringify(mutated) }),
+      (e) => e instanceof Notice && /凭据/.test(e.message),
+      `JSON import must reject ${label}`,
+    );
+    const pngChunk = Buffer.concat([
+      Buffer.from("prompt", "utf8"),
+      Buffer.from([0]),
+      Buffer.from(JSON.stringify(mutated), "utf8"),
+    ]);
+    await assert.rejects(
+      () => importWorkflowSource({ name: `${label}.png`, bytes: buildPng([makePngChunk("tEXt", pngChunk)]) }),
+      (e) => e instanceof Notice && /凭据/.test(e.message),
+      `PNG import must reject ${label}`,
+    );
+    const webp = buildWebpWithExif("Exif\0\0prompt:" + JSON.stringify(mutated));
+    await assert.rejects(
+      () => importWorkflowSource({ name: `${label}.webp`, bytes: webp }),
+      (e) => e instanceof Notice && /凭据/.test(e.message),
+      `WebP import must reject ${label}`,
+    );
+  }
+  console.log("PASS P3 recursive node credential guard (_meta.token & inputs.headers[X-API-Key]) across JSON/PNG/WebP");
+}

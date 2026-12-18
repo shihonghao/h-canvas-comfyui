@@ -125,6 +125,7 @@ export type PluginChannelProvider = {
   authMode: "optional" | "managed";
   listModels: (channel: ModelChannelSnapshot) => readonly ChannelProviderModel[];
   subscribe?: (listener: () => void) => () => void;
+  onChannelsSync?: (channels: readonly ModelChannelSnapshot[]) => void;
   validateModel?: (channel: ModelChannelSnapshot, modelId: string) => string | null;
   Editor: ComponentType<ChannelProviderEditorProps>;
   generateImages?: (input: ChannelProviderImageInput) => Promise<string[]>;

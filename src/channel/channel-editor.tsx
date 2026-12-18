@@ -58,11 +58,16 @@ function workflowSizeKb(w: ComfyWorkflowRecord): string {
 export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: ChannelProviderEditorProps) {
   useWorkspaceState();
   const authMode = readAuthMode(channel.providerConfig);
+  const [urlDraft, setUrlDraft] = useState(channel.baseUrl);
   const [tokenInput, setTokenInput] = useState(() => getChannelToken(channel.id, channel.baseUrl, authMode));
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
   const [helpOpen, setHelpOpen] = useState(false);
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
+
+  useEffect(() => {
+    setUrlDraft(channel.baseUrl);
+  }, [channel.id, channel.baseUrl]);
 
   useEffect(() => {
     syncChannelMeta(channel);
@@ -77,16 +82,16 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
   }, [channel.id, channel.baseUrl, authMode]);
 
   const urlError = useMemo(() => {
-    if (!channel.baseUrl?.trim()) return "";
+    if (!urlDraft.trim()) return "";
     try {
-      address(channel.baseUrl);
+      address(urlDraft);
       return "";
     } catch (err) {
       return err instanceof Notice ? err.message : "服务地址格式不正确";
     }
-  }, [channel.baseUrl]);
+  }, [urlDraft]);
 
-  const mixedContent = useMemo(() => isMixedContentUrl(channel.baseUrl), [channel.baseUrl]);
+  const mixedContent = useMemo(() => isMixedContentUrl(urlDraft), [urlDraft]);
   const workflows = getWorkflowsByChannel(channel.id);
   const jobs = getJobsByChannel(channel.id);
 
@@ -100,21 +105,50 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
 
   const handleTokenChange = (nextVal: string) => {
     setTokenInput(nextVal);
-    setChannelToken(channel.id, channel.baseUrl, authMode, nextVal);
+    try {
+      const normalized = address(urlDraft);
+      setChannelToken(channel.id, normalized, authMode, nextVal);
+    } catch {
+      clearChannelToken(channel.id);
+    }
   };
 
   const handleBaseUrlChange = (nextBase: string) => {
-    onChange({ baseUrl: nextBase });
-    if (authMode !== "none" && tokenInput) {
-      setChannelToken(channel.id, nextBase, authMode, tokenInput);
-    }
+    setUrlDraft(nextBase);
     setTestState({ status: "idle" });
+    if (!nextBase.trim()) {
+      clearChannelToken(channel.id);
+      setTokenInput("");
+      if (channel.baseUrl) onChange({ baseUrl: "" });
+      return;
+    }
+    let normalized: string;
+    try {
+      normalized = address(nextBase);
+    } catch {
+      // P1: 非法地址绝不写入宿主 baseUrl 或镜像，同时立刻清除旧令牌防误发
+      clearChannelToken(channel.id);
+      setTokenInput("");
+      return;
+    }
+    let prevNormalized = "";
+    try {
+      prevNormalized = channel.baseUrl ? address(channel.baseUrl) : "";
+    } catch {
+      prevNormalized = "";
+    }
+    // P2: 规范化地址变化时立刻清空纯内存令牌，严禁自动转绑旧主机令牌到新主机
+    if (normalized !== prevNormalized) {
+      clearChannelToken(channel.id);
+      setTokenInput("");
+      onChange({ baseUrl: normalized });
+    }
   };
 
   const handleTestConnection = async () => {
     let normalized: string;
     try {
-      normalized = address(channel.baseUrl);
+      normalized = address(urlDraft);
       validateToken(authMode, tokenInput);
     } catch (err) {
       setTestState({
@@ -179,7 +213,7 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
               className="hcc-input"
               aria-label="服务地址"
               placeholder="http://127.0.0.1:8188"
-              value={channel.baseUrl}
+              value={urlDraft}
               onChange={(e) => handleBaseUrlChange(e.target.value)}
             />
           </label>

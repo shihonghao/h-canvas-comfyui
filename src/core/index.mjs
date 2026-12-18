@@ -1,6 +1,11 @@
 export { Notice, fail, safeErrorSnippet, scrubSecret, translatePrompt400 } from "./errors.mjs";
 export { address, validateToken, isMixedContentUrl, buildCorsCommand, TOKEN_ASCII_RE } from "./address.mjs";
-export { parse, extractComfyMetadataFromBytes, importWorkflowSource } from "./graph-parser.mjs";
+export {
+  assertNoWorkflowCredentials,
+  parse,
+  extractComfyMetadataFromBytes,
+  importWorkflowSource,
+} from "./graph-parser.mjs";
 export {
   choices,
   findStepNode,

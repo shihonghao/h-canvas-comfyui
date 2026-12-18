@@ -291,8 +291,9 @@ export async function recoverPromptResult(config, secret = "", promptId, outputN
     };
   }
 
-  let file = outputNodeId ? row?.outputs?.[outputNodeId]?.images?.[0] : null;
-  if (!file?.filename && row?.outputs && typeof row.outputs === "object") {
+  const explicitOutputId = typeof outputNodeId === "string" ? outputNodeId.trim() : "";
+  let file = explicitOutputId ? row?.outputs?.[explicitOutputId]?.images?.[0] : null;
+  if (!explicitOutputId && !file?.filename && row?.outputs && typeof row.outputs === "object") {
     for (const out of Object.values(row.outputs)) {
       if (out?.images?.[0]?.filename) {
         file = out.images[0];
@@ -315,8 +316,13 @@ export async function recoverPromptResult(config, secret = "", promptId, outputN
     return { status: "completed", imageDataUrl, filename: file.filename };
   }
 
-  if (row?.status?.completed || row?.status?.status_str === "success") {
-    return { status: "no_image", errorMessage: "执行完成但未取得图片，请检查输出节点" };
+  const hasOtherOutputs = Boolean(row?.outputs && typeof row.outputs === "object" && Object.keys(row.outputs).length > 0);
+  if (row?.status?.completed || row?.status?.status_str === "success" || (explicitOutputId && hasOtherOutputs)) {
+    fail(
+      explicitOutputId
+        ? `执行完成，指定输出节点 #${explicitOutputId} 未取得图片，请检查输出节点`
+        : "执行完成但未取得图片，请检查输出节点",
+    );
   }
 
   return { status: "pending" };
