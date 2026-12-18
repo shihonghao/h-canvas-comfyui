@@ -786,7 +786,82 @@ console.log("PASS auth token non-ASCII/newline/whitespace validation");
   });
   assert.equal(dualCustomSize.latentSwitch.inputs.switch, true, "dual latent switch must select EmptyLatentImage on custom size");
   assert.equal(dualCustomSize.postSwitch.inputs.switch, true, "post-decode switch must remain true on custom size");
-  console.log("PASS G1 unrelated & post-decode ComfySwitchNode preserved while dual-latent switch still toggles");
+
+  // G1: ④ 串联开关反例（开关 A 选空潜图/参考图编码，下游开关 B 选 LatentFlip(A)/A，初始均 true 且未显式绑定）
+  const g1ChainedSwitchGraph = {
+    unet: { class_type: "UNETLoader", inputs: { unet_name: "model.safetensors" } },
+    vae: { class_type: "VAELoader", inputs: { vae_name: "vae.safetensors" } },
+    pos: { class_type: "CLIPTextEncode", inputs: { text: "orig" }, _meta: { title: "prompt" } },
+    ref: { class_type: "LoadImage", inputs: { image: "placeholder.png" }, _meta: { title: "ref_image_01" } },
+    enc: { class_type: "VAEEncode", inputs: { pixels: ["ref", 0], vae: ["vae", 0] } },
+    emptyLatent: { class_type: "EmptyLatentImage", inputs: { width: 1024, height: 1024, batch_size: 1 } },
+    switchA: {
+      class_type: "ComfySwitchNode",
+      inputs: { switch: true, on_true: ["emptyLatent", 0], on_false: ["enc", 0] },
+    },
+    flip: { class_type: "LatentFlip", inputs: { samples: ["switchA", 0], flip_method: "x-axis" } },
+    switchB: {
+      class_type: "ComfySwitchNode",
+      inputs: { switch: true, on_true: ["flip", 0], on_false: ["switchA", 0] },
+    },
+    ks: {
+      class_type: "KSampler",
+      inputs: { model: ["unet", 0], positive: ["pos", 0], latent_image: ["switchB", 0], steps: 20, seed: 1 },
+    },
+    dec: { class_type: "VAEDecode", inputs: { samples: ["ks", 0], vae: ["vae", 0] } },
+    save: { class_type: "SaveImage", inputs: { images: ["dec", 0] }, _meta: { title: "output_image" } },
+  };
+  validate(
+    { id: "g1-chained", name: "G1-ChainedSwitch", graph: g1ChainedSwitchGraph, slots: g1PostSlots, confirmed: true },
+    [],
+  );
+  const chainedWithRef = applyRuntimeBindings(g1ChainedSwitchGraph, g1PostSlots, {
+    prompt: "keep flip",
+    refImages: ["uploaded_1.png"],
+  });
+  assert.equal(chainedWithRef.switchA.inputs.switch, false, "chained switch A must select ref VAEEncode");
+  assert.equal(chainedWithRef.switchB.inputs.switch, true, "chained switch B (LatentFlip/A) must stay true");
+
+  const chainedNoRef = applyRuntimeBindings(g1ChainedSwitchGraph, g1PostSlots, {
+    prompt: "no ref",
+    refImages: [],
+  });
+  assert.equal(chainedNoRef.switchA.inputs.switch, true, "chained switch A must select EmptyLatentImage when 0 refs");
+  assert.equal(chainedNoRef.switchB.inputs.switch, true, "chained switch B must stay true when 0 refs");
+
+  const chainedCustomSize = applyRuntimeBindings(g1ChainedSwitchGraph, g1PostSlots, {
+    prompt: "custom size",
+    refImages: ["uploaded_1.png"],
+    width: 1280,
+    height: 768,
+  });
+  assert.equal(chainedCustomSize.switchA.inputs.switch, true, "chained switch A must select EmptyLatentImage on custom size");
+  assert.equal(chainedCustomSize.switchB.inputs.switch, true, "chained switch B must stay true on custom size");
+
+  // G1: ⑤ 半混合来源反例（一侧接 EmptyLatentImage，另一侧接同时含空潜与参考图的上游开关 A，下游开关 C 必须保留原值 false）
+  const g1SemiMixedGraph = {
+    ...structuredClone(g1ChainedSwitchGraph),
+    emptyLatent2: { class_type: "EmptyLatentImage", inputs: { width: 512, height: 512, batch_size: 1 } },
+    switchC: {
+      class_type: "ComfySwitchNode",
+      inputs: { switch: false, on_true: ["emptyLatent2", 0], on_false: ["switchA", 0] },
+    },
+    ks: {
+      class_type: "KSampler",
+      inputs: { model: ["unet", 0], positive: ["pos", 0], latent_image: ["switchC", 0], steps: 20, seed: 1 },
+    },
+  };
+  validate(
+    { id: "g1-semi-mixed", name: "G1-SemiMixed", graph: g1SemiMixedGraph, slots: g1PostSlots, confirmed: true },
+    [],
+  );
+  const semiMixedNoRef = applyRuntimeBindings(g1SemiMixedGraph, g1PostSlots, {
+    prompt: "semi mixed",
+    refImages: [],
+  });
+  assert.equal(semiMixedNoRef.switchA.inputs.switch, true, "upstream pure dual-latent switch A still toggles");
+  assert.equal(semiMixedNoRef.switchC.inputs.switch, false, "semi-mixed downstream switch C must preserve original false");
+  console.log("PASS G1 unrelated, post-decode, chained & semi-mixed ComfySwitchNode preserved while pure dual-latent switch toggles");
 
   // G2: 显式指定 outputNodeId="13" 无图而节点 "4" 有图时，必须报错且绝不误取节点 "4" 的图片；旧记录无 outputNodeId 时才回退扫描
   globalThis.fetch = async (url) => {

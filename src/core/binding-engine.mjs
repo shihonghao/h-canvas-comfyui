@@ -169,8 +169,9 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     const queue = [{ id: String(link[0]), slot: Number(link[1] ?? 0) }];
     while (queue.length > 0) {
       const { id: curId, slot } = queue.shift();
-      if (visited.has(curId)) continue;
-      visited.add(curId);
+      const visitKey = `${curId}:${slot}`;
+      if (visited.has(visitKey)) continue;
+      visited.add(visitKey);
       const cur = cloned[curId];
       if (!cur || typeof cur !== "object") continue;
       const cls = String(cur.class_type || "");
@@ -203,9 +204,13 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     }
     const onTrue = node.inputs.on_true;
     const onFalse = node.inputs.on_false;
-    if (isEmptyLatentBranch(onTrue) && isRefEncodedLatentBranch(onFalse)) {
+    const trueHasEmpty = isEmptyLatentBranch(onTrue);
+    const trueHasRef = isRefEncodedLatentBranch(onTrue);
+    const falseHasEmpty = isEmptyLatentBranch(onFalse);
+    const falseHasRef = isRefEncodedLatentBranch(onFalse);
+    if (trueHasEmpty && !trueHasRef && falseHasRef && !falseHasEmpty) {
       autoLatentSwitches.set(id, true);
-    } else if (isRefEncodedLatentBranch(onTrue) && isEmptyLatentBranch(onFalse)) {
+    } else if (trueHasRef && !trueHasEmpty && falseHasEmpty && !falseHasRef) {
       autoLatentSwitches.set(id, false);
     }
   }
