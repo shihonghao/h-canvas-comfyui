@@ -697,7 +697,7 @@ console.log("PASS auth token non-ASCII/newline/whitespace validation");
   assert.equal(firstHeaders.has("x-api-key"), false, "P5 third-party image fetch must NOT leak X-API-Key");
   console.log("PASS P5 URL reference image uses isolated unauthenticated safe fetch");
 
-  // G1: 无关 ComfySwitchNode（原值 false）在零参考图且未覆写尺寸时必须保持 false
+  // G1: ① 断连无关 ComfySwitchNode（原值 false）在零参考图且未覆写尺寸时必须保持 false
   const g1Graph = {
     pos: { class_type: "CLIPTextEncode", inputs: { text: "hello" }, _meta: { title: "prompt" } },
     styleA: { class_type: "StyleNode", inputs: { mode: "a" } },
@@ -714,7 +714,79 @@ console.log("PASS auth token non-ASCII/newline/whitespace validation");
     { prompt: "hello", refImages: [] },
   );
   assert.equal(g1Bound.unrelatedSwitch.inputs.switch, false, "G1 unrelated ComfySwitchNode must NOT be flipped");
-  console.log("PASS G1 unrelated ComfySwitchNode preserved");
+
+  // G1: ② 解码后效果开关反例（可通过 validateWorkflow 的完整图生图工作流：LoadImage -> VAEEncode -> KSampler -> VAEDecode -> ImageInvert/VAEDecode -> ComfySwitchNode(true) -> SaveImage）
+  const g1PostDecodeGraph = {
+    unet: { class_type: "UNETLoader", inputs: { unet_name: "model.safetensors" } },
+    vae: { class_type: "VAELoader", inputs: { vae_name: "vae.safetensors" } },
+    pos: { class_type: "CLIPTextEncode", inputs: { text: "orig" }, _meta: { title: "prompt" } },
+    ref: { class_type: "LoadImage", inputs: { image: "placeholder.png" }, _meta: { title: "ref_image_01" } },
+    enc: { class_type: "VAEEncode", inputs: { pixels: ["ref", 0], vae: ["vae", 0] } },
+    ks: { class_type: "KSampler", inputs: { model: ["unet", 0], positive: ["pos", 0], latent_image: ["enc", 0], steps: 20, seed: 1 } },
+    dec: { class_type: "VAEDecode", inputs: { samples: ["ks", 0], vae: ["vae", 0] } },
+    inv: { class_type: "ImageInvert", inputs: { image: ["dec", 0] } },
+    postSwitch: {
+      class_type: "ComfySwitchNode",
+      inputs: { switch: true, on_true: ["inv", 0], on_false: ["dec", 0] },
+    },
+    save: { class_type: "SaveImage", inputs: { images: ["postSwitch", 0] }, _meta: { title: "output_image" } },
+  };
+  const g1PostSlots = { prompt: ["pos", "text"], images: [["ref", "image"]], output: "save" };
+  validate(
+    { id: "g1-post", name: "G1-PostDecode", graph: g1PostDecodeGraph, slots: g1PostSlots, confirmed: true },
+    [],
+  );
+  const g1PostBound = applyRuntimeBindings(g1PostDecodeGraph, g1PostSlots, {
+    prompt: "keep invert effect",
+    refImages: ["uploaded_1.png"],
+  });
+  assert.equal(g1PostBound.ref.inputs.image, "uploaded_1.png");
+  assert.equal(
+    g1PostBound.postSwitch.inputs.switch,
+    true,
+    "G1 post-VAEDecode ImageInvert ComfySwitchNode MUST stay true when 1 ref image is passed",
+  );
+
+  // G1: ③ 同图对比用例（同时存在「空潜图 vs 参考图编码潜空间」潜空间开关 + 解码后 ImageInvert 开关）
+  const g1DualAndPostGraph = {
+    ...structuredClone(g1PostDecodeGraph),
+    emptyLatent: { class_type: "EmptyLatentImage", inputs: { width: 1024, height: 1024, batch_size: 1 } },
+    latentSwitch: {
+      class_type: "ComfySwitchNode",
+      inputs: { switch: true, on_true: ["emptyLatent", 0], on_false: ["enc", 0] },
+    },
+    ks: {
+      class_type: "KSampler",
+      inputs: { model: ["unet", 0], positive: ["pos", 0], latent_image: ["latentSwitch", 0], steps: 20, seed: 1 },
+    },
+  };
+  validate(
+    { id: "g1-dual", name: "G1-DualAndPost", graph: g1DualAndPostGraph, slots: g1PostSlots, confirmed: true },
+    [],
+  );
+  const dualWithRef = applyRuntimeBindings(g1DualAndPostGraph, g1PostSlots, {
+    prompt: "with ref",
+    refImages: ["uploaded_1.png"],
+  });
+  assert.equal(dualWithRef.latentSwitch.inputs.switch, false, "dual latent switch must select ref VAEEncode branch");
+  assert.equal(dualWithRef.postSwitch.inputs.switch, true, "post-decode switch must remain true");
+
+  const dualNoRef = applyRuntimeBindings(g1DualAndPostGraph, g1PostSlots, {
+    prompt: "no ref",
+    refImages: [],
+  });
+  assert.equal(dualNoRef.latentSwitch.inputs.switch, true, "dual latent switch must select EmptyLatentImage when 0 refs");
+  assert.equal(dualNoRef.postSwitch.inputs.switch, true, "post-decode switch must remain true when 0 refs");
+
+  const dualCustomSize = applyRuntimeBindings(g1DualAndPostGraph, g1PostSlots, {
+    prompt: "custom size",
+    refImages: ["uploaded_1.png"],
+    width: 1280,
+    height: 768,
+  });
+  assert.equal(dualCustomSize.latentSwitch.inputs.switch, true, "dual latent switch must select EmptyLatentImage on custom size");
+  assert.equal(dualCustomSize.postSwitch.inputs.switch, true, "post-decode switch must remain true on custom size");
+  console.log("PASS G1 unrelated & post-decode ComfySwitchNode preserved while dual-latent switch still toggles");
 
   // G2: 显式指定 outputNodeId="13" 无图而节点 "4" 有图时，必须报错且绝不误取节点 "4" 的图片；旧记录无 outputNodeId 时才回退扫描
   globalThis.fetch = async (url) => {

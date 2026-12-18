@@ -110,7 +110,7 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     }
   }
 
-  // 收集全部已绑定或标注的参考图与尺寸节点 ID，用于拓扑确认相关 ComfySwitchNode（G1）
+  // 收集全部已绑定或标注的参考图节点 ID，并在剪枝前判定真正需要自动联动的潜空间 ComfySwitchNode（G1）
   const refSeedNodeIds = new Set();
   for (const pair of imageSlots) {
     if (Array.isArray(pair) && pair[0]) refSeedNodeIds.add(String(pair[0]));
@@ -120,31 +120,95 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     const title = typeof node._meta?.title === "string" ? node._meta.title.trim().toLowerCase() : "";
     if (/^ref_image(_\d+)?$/.test(title)) refSeedNodeIds.add(id);
   }
-  const sizeSeedNodeIds = new Set();
-  if (Array.isArray(slots?.width) && slots.width[0]) sizeSeedNodeIds.add(String(slots.width[0]));
-  if (Array.isArray(slots?.height) && slots.height[0]) sizeSeedNodeIds.add(String(slots.height[0]));
 
-  // 在剪枝前计算从参考图/尺寸种子节点可达的下游节点集合，仅联动与其拓扑关联的 ComfySwitchNode
-  const downstreamOf = (seedSet) => {
-    const reached = new Set(seedSet);
-    let expanded = true;
-    while (expanded) {
-      expanded = false;
-      for (const [id, node] of Object.entries(cloned)) {
-        if (reached.has(id) || !node || typeof node !== "object" || !node.inputs) continue;
-        for (const val of Object.values(node.inputs)) {
-          if (Array.isArray(val) && reached.has(String(val[0]))) {
-            reached.add(id);
-            expanded = true;
-            break;
-          }
+  const SAMPLER_OR_DECODE_RE = /^(KSampler\w*|Sampler\w*|VAEDecode\w*)$/i;
+  const EMPTY_LATENT_RE = /^Empty\w*Latent\w*$/i;
+  const LATENT_ENCODER_RE = /^VAEEncode\w*$/i;
+
+  const isEmptyLatentBranch = (link) => {
+    if (!Array.isArray(link) || link.length < 1) return false;
+    const visited = new Set();
+    const queue = [String(link[0])];
+    while (queue.length > 0) {
+      const curId = queue.shift();
+      if (visited.has(curId)) continue;
+      visited.add(curId);
+      const cur = cloned[curId];
+      if (!cur || typeof cur !== "object") continue;
+      const cls = String(cur.class_type || "");
+      if (SAMPLER_OR_DECODE_RE.test(cls)) continue;
+      if (EMPTY_LATENT_RE.test(cls)) return true;
+      for (const val of Object.values(cur.inputs || {})) {
+        if (Array.isArray(val) && val.length >= 1) queue.push(String(val[0]));
+      }
+    }
+    return false;
+  };
+
+  const reachesRefSeedBeforeBoundary = (startNodeId) => {
+    const visited = new Set();
+    const queue = [startNodeId];
+    while (queue.length > 0) {
+      const curId = queue.shift();
+      if (visited.has(curId)) continue;
+      visited.add(curId);
+      if (refSeedNodeIds.has(curId)) return true;
+      const cur = cloned[curId];
+      if (!cur || typeof cur !== "object") continue;
+      if (SAMPLER_OR_DECODE_RE.test(String(cur.class_type || ""))) continue;
+      for (const val of Object.values(cur.inputs || {})) {
+        if (Array.isArray(val) && val.length >= 1) queue.push(String(val[0]));
+      }
+    }
+    return false;
+  };
+
+  const isRefEncodedLatentBranch = (link) => {
+    if (!Array.isArray(link) || link.length < 1) return false;
+    const visited = new Set();
+    const queue = [{ id: String(link[0]), slot: Number(link[1] ?? 0) }];
+    while (queue.length > 0) {
+      const { id: curId, slot } = queue.shift();
+      if (visited.has(curId)) continue;
+      visited.add(curId);
+      const cur = cloned[curId];
+      if (!cur || typeof cur !== "object") continue;
+      const cls = String(cur.class_type || "");
+      if (SAMPLER_OR_DECODE_RE.test(cls)) continue;
+      const isEncoder =
+        LATENT_ENCODER_RE.test(cls) || (cls === "TextEncodeQwenImage21" && slot === 2);
+      if (isEncoder && reachesRefSeedBeforeBoundary(curId)) return true;
+      for (const val of Object.values(cur.inputs || {})) {
+        if (Array.isArray(val) && val.length >= 1) {
+          queue.push({ id: String(val[0]), slot: Number(val[1] ?? 0) });
         }
       }
     }
-    return reached;
+    return false;
   };
-  const refConnectedNodes = downstreamOf(refSeedNodeIds);
-  const sizeConnectedNodes = downstreamOf(sizeSeedNodeIds);
+
+  // 记录需要自动联动的 ComfySwitchNode 及其空潜图对应的布尔值（true 表示 on_true 为空潜图，false 表示 on_false 为空潜图）
+  const explicitSwitchId = Array.isArray(slots?.switch)
+    ? String(slots.switch[0] || "")
+    : typeof slots?.switch === "string"
+      ? slots.switch
+      : "";
+  const autoLatentSwitches = new Map();
+  for (const [id, node] of Object.entries(cloned)) {
+    if (!node || typeof node !== "object" || !node.inputs) continue;
+    if (node.class_type !== "ComfySwitchNode" || typeof node.inputs.switch !== "boolean") continue;
+    if (explicitSwitchId && id === explicitSwitchId) {
+      autoLatentSwitches.set(id, true);
+      continue;
+    }
+    const onTrue = node.inputs.on_true;
+    const onFalse = node.inputs.on_false;
+    if (isEmptyLatentBranch(onTrue) && isRefEncodedLatentBranch(onFalse)) {
+      autoLatentSwitches.set(id, true);
+    } else if (isRefEncodedLatentBranch(onTrue) && isEmptyLatentBranch(onFalse)) {
+      autoLatentSwitches.set(id, false);
+    }
+  }
 
   // 2. 注入已上传的参考图（按槽位顺序 0..N-1）
   const removedNodeIds = new Set();
@@ -284,16 +348,13 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     }
   }
 
-  // 4. 仅联动与参考图或尺寸槽位存在明确拓扑关联的 ComfySwitchNode（绝不改写无关开关）
+  // 4. 仅联动显式绑定或明确为「空潜图 vs 参考图编码潜空间」二选一的 ComfySwitchNode（绝不改写后处理/效果等其他开关）
   const hasCustomSize = params.width !== undefined && params.height !== undefined;
-  for (const [id, node] of Object.entries(cloned)) {
-    if (!node || typeof node !== "object" || !node.inputs) continue;
-    if (node.class_type === "ComfySwitchNode" && typeof node.inputs.switch === "boolean") {
-      const linkedToRef = refConnectedNodes.has(id);
-      const linkedToSize = sizeConnectedNodes.has(id);
-      if (!linkedToRef && !(hasCustomSize && linkedToSize)) continue;
-      node.inputs.switch = hasCustomSize ? true : refImages.length === 0;
-    }
+  for (const [id, emptyBranchBool] of autoLatentSwitches.entries()) {
+    const node = cloned[id];
+    if (!node || typeof node !== "object" || !node.inputs || typeof node.inputs.switch !== "boolean") continue;
+    const useEmptyLatent = hasCustomSize || refImages.length === 0;
+    node.inputs.switch = useEmptyLatent ? emptyBranchBool : !emptyBranchBool;
   }
 
   // 5. 可选尺寸覆写
