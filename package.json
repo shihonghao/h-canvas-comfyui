@@ -9,5 +9,8 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node test/core.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
   }
 }

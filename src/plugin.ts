@@ -1,14 +1,15 @@
-import { contribute, definePlugin } from "@infinite-canvas/plugin-sdk";
-import { settings, callScripts } from "@infinite-canvas/plugin-sdk/builtin";
 import { Panel, setup } from "./panel";
-export default definePlugin({
+
+export default {
   setup,
   contributions: [
-    contribute(settings, {
+    {
+      point: { id: "builtin:settings" },
       id: "comfy-bridge:config",
       value: { id: "comfy-bridge:config", title: "工作流与任务", Content: Panel },
-    }),
-    contribute(callScripts, {
+    },
+    {
+      point: { id: "builtin:call-scripts" },
       id: "comfy-bridge:image",
       value: {
         name: "ComfyUI 原生生图",
@@ -17,6 +18,6 @@ export default definePlugin({
         source:
           'async function main({model,baseUrl,prompt,systemPrompt,images,signal,utils}){return globalThis[Symbol.for("comfy-bridge.run.v1")]({model,baseUrl,prompt,systemPrompt,images,signal,utils})}',
       },
-    }),
+    },
   ],
-});
+};

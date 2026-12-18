@@ -31,29 +31,24 @@
 ├── test/
 │   └── core.mjs        # 脱离浏览器的单元测试（含脱敏合成 Qwen 2.1 工作流夹具）
 ├── samples/            # 脱敏合成测试夹具（工作流 JSON 与合成渐变 PNG）
-├── build.mjs           # 基于 @infinite-canvas/plugin-sdk/build 的构建脚本
+├── build.mjs           # 基于 esbuild 的独立构建脚本（输出 dist/client.js 与 files.json）
 ├── package.json        # 插件包定义
 └── plugin.json         # 插件元信息
 ```
 
 ## 构建与打包
 
-构建依赖 H-Canvas 仓库内的 `@infinite-canvas/plugin-sdk`（与宿主工作台保持一致的 SDK 构建工具）。
+本仓库已支持**完全独立构建**（无需克隆 H-Canvas 主仓或手动链接 `node_modules`），仅需 Node.js 22+ 与公开 npm 依赖 `esbuild`。
 
-1. 先在本地克隆并安装 [shihonghao/h-canvas](https://github.com/shihonghao/h-canvas) 的依赖：
-
-```bash
-git clone https://github.com/shihonghao/h-canvas.git
-cd h-canvas
-pnpm install --frozen-lockfile
-```
-
-2. 在本仓库根目录链接宿主的 `node_modules`（包含 `@infinite-canvas/plugin-sdk`），然后构建并打包 `.tgz`：
+在仓库根目录依次执行：
 
 ```bash
-ln -s /path/to/h-canvas/packages/workbench/node_modules node_modules
-node build.mjs && npm pack
+npm install
+npm run build
+npm pack
 ```
+
+（也可使用 `pnpm install` 替代 `npm install`，或直接执行 `node build.mjs` 替代 `npm run build`。）
 
 执行成功后会在当前目录生成可上传安装的插件包 `canvas-plugin-comfy-bridge-1.0.0.tgz`（以及构建产物 `dist/client.js` 和 `dist/client.js.files.json`）。
 
