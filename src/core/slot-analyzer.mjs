@@ -37,6 +37,7 @@ const SELECT_TYPE_LABEL = {
 export function choices(graph) {
   const result = {
     prompt: [],
+    negative: [],
     image: [],
     output: [],
     width: [],
@@ -48,14 +49,26 @@ export function choices(graph) {
   const positive = new Set();
   const negative = new Set();
   const vae = new Set();
+  const negativePorts = new Set();
 
   function trace(link, set, mode = "pos") {
     if (!Array.isArray(link)) return;
     const id = String(link[0]);
     const slot = Number(link[1]);
     const n = graph[id];
-    if (!n || !n.inputs || set.has(id)) return;
+    if (!n?.inputs) return;
+    if (mode === "neg") {
+      const port = `${id}:${slot}`;
+      if (negativePorts.has(port)) return;
+      negativePorts.add(port);
+    } else if (set.has(id)) return;
     set.add(id);
+    if (mode === "neg" && n.class_type === "ComfySwitchNode") {
+      // 只沿数据分支逆查，不跟随或求值 switch 控制线。
+      trace(n.inputs.on_true, set, mode);
+      trace(n.inputs.on_false, set, mode);
+      return;
+    }
     const keys =
       mode === "neg"
         ? "negative" in n.inputs || "negative_prompt" in n.inputs || slot > 0
@@ -69,6 +82,7 @@ export function choices(graph) {
     if (!n?.inputs) continue;
     trace(n.inputs.positive, positive, "pos");
     trace(n.inputs.negative, negative, "neg");
+    trace(n.inputs.negative_prompt, negative, "neg");
     if (n.class_type === "VAEEncode") trace(n.inputs.pixels, vae, "pos");
   }
 
@@ -100,23 +114,19 @@ export function choices(graph) {
         };
 
         if (
-          /^(text|prompt|text_g|text_l|positive|positive_prompt|instruction)$/i.test(key) ||
+          /^(text|prompt|text_g|text_l|positive|positive_prompt|negative|negative_prompt|instruction)$/i.test(key) ||
           (key === "value" && /string/i.test(n.class_type))
         ) {
-          const negField = /(^|_)(neg|negative)(_|$)|负向/i.test(key);
-          const negOnly = negative.has(id) && !positive.has(id);
-          const negTitle = /neg|负向/i.test(title) && !/pos|正向/i.test(title);
-          result.prompt.push({
-            ...item,
-            score:
-              negField || negOnly || negTitle
-                ? 5
-                : positive.has(id) || title === "prompt"
-                  ? /^(prompt|positive_prompt|instruction)$/i.test(key)
-                    ? 97
-                    : 96
-                  : 55,
-          });
+          const negField = /^(negative|negative_prompt)$/i.test(key);
+          const negTitle = /neg|负向|负面/i.test(title) && !/pos|正向/i.test(title);
+          // 双输出编码器按字段隔离，不能把同节点的 prompt 一并归到负向。
+          const separateNegative = "negative_prompt" in n.inputs || "negative" in n.inputs;
+          if (negField || (!separateNegative && (negative.has(id) || negTitle))) {
+            result.negative.push({ ...item, score: negField || negative.has(id) ? 96 : 55 });
+          } else {
+            const score = /^(prompt|positive_prompt|instruction)$/i.test(key) ? 97 : 96;
+            result.prompt.push({ ...item, score: positive.has(id) || title === "prompt" ? score : 55 });
+          }
         }
 
         if (key === "image" && /loadimage|imageload/i.test(n.class_type)) {
@@ -281,6 +291,8 @@ export function inferDefaultSlots(graph) {
   const step = findStepNode(graph);
   const slots = {
     prompt: prompt || ["", ""],
+    // 多条负向分支由用户按字段选择，不根据开关当前值猜测。
+    ...(opts.negative.length === 1 ? { negative: JSON.parse(opts.negative[0].id) } : {}),
     images,
     output,
     ...(opts.width[0]?.id ? { width: JSON.parse(opts.width[0].id) } : {}),
@@ -357,6 +369,11 @@ export function validateWorkflow(w, all = []) {
   }
 
   if (isV2) {
+    if (w.slots.negative != null) {
+      const negativeKey = JSON.stringify(w.slots.negative);
+      if (negativeKey === promptKey) fail("正向和负向提示词不能绑定同一字段");
+      if (!options.negative.some((x) => x.id === negativeKey)) missing.push("负向提示词");
+    }
     const imgs = Array.isArray(w.slots.images) ? w.slots.images : [];
     const seen = new Set();
     for (const pair of imgs) {

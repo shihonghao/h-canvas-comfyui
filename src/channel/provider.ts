@@ -82,7 +82,7 @@ export const comfyChannelProvider: PluginChannelProvider = {
   Editor: ComfyChannelEditor,
 
   async generateImages(input) {
-    const { channel, modelId, prompt, systemPrompt, images, options, signal, onProgress } = input;
+    const { channel, modelId, prompt, negativePrompt, systemPrompt, images, options, signal, onProgress } = input;
     syncChannelMeta(channel);
 
     const authMode = readAuthMode(channel.providerConfig);
@@ -102,6 +102,7 @@ export const comfyChannelProvider: PluginChannelProvider = {
       wf,
       {
         prompt,
+        negativePrompt,
         systemPrompt,
         images,
         options,

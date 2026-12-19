@@ -105,6 +105,7 @@ export function WorkflowImportDialog({
       graph: graphWithMeta,
       originalGraph: structuredClone(pending.graph),
       slots,
+      negativePrompt: "",
       overrideSize: false,
       randomizeSeed: true,
       confirmed: false,

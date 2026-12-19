@@ -290,6 +290,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
       ...prev,
       graph: syncSlotMetaTitles(restoredGraph, slots),
       slots,
+      negativePrompt: "",
       category: nextCat,
       confirmed: false,
     }));
@@ -585,7 +586,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
                   </button>
                 </div>
 
-                <div className="hcc-grow" style={{ overflowY: "auto" }}>
+                <div className="hcc-grow hcc-workflow-scroll">
                   <div className="hcc-cards">
                     <SlotBindingForm
                       workflow={work}

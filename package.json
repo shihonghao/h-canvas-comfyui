@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/core.test.mjs && node test/png-extract.test.mjs"
+    "test": "node --test"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"

@@ -155,6 +155,9 @@ export async function generateWithWorkflow(config, secret, workflow, request, ho
   const seedOverride = workflow.randomizeSeed ? randomSeed() : undefined;
   const preparedGraph = applyRuntimeBindings(workflow.graph, slots, {
     prompt,
+    negativePrompt: typeof request.negativePrompt === "string" && request.negativePrompt.trim()
+      ? request.negativePrompt
+      : workflow.negativePrompt,
     refImages: uploadedNames,
     width: sizeOverride?.width,
     height: sizeOverride?.height,

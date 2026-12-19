@@ -18,6 +18,7 @@ type FlowNodeDrawerProps = {
 
 const ROLE_COLOR: Record<string, string> = {
   prompt: "hcc-blue",
+  negative: "hcc-red",
   reference: "hcc-violet",
   model: "hcc-warn",
   output: "hcc-good",
@@ -44,12 +45,19 @@ export function FlowNodeDrawer({
   const role = resolveNodeRole(nodeId, workflow.graph, workflow.slots);
   const colorCls = ROLE_COLOR[role] || "hcc-muted";
 
-  const canBePrompt = opts.prompt.some((item) => item.nodeId === nodeId);
+  const promptFields = opts.prompt.filter((item) => item.nodeId === nodeId);
+  const negativeFields = opts.negative.filter((item) => item.nodeId === nodeId);
+  const negativeKey = workflow.slots.negative?.[0] === nodeId ? workflow.slots.negative[1] : "";
+  const assignedRole = workflow.slots.prompt[0] === nodeId
+    ? `prompt:${workflow.slots.prompt[1]}`
+    : currentBadge === "negative" ? "" : currentBadge;
   const canBeOutput = opts.output.some((item) => item.nodeId === nodeId);
   const canBeRef = opts.image.some((item) => item.nodeId === nodeId);
 
   const assignOptions: Array<{ value: string; label: string }> = [{ value: "", label: "未指派" }];
-  if (canBePrompt) assignOptions.push({ value: "prompt", label: "prompt · 正向提示词" });
+  for (const { inputKey } of promptFields) {
+    assignOptions.push({ value: `prompt:${inputKey}`, label: `正向提示词 · ${inputKey}` });
+  }
   if (canBeOutput) assignOptions.push({ value: "output_image", label: "output_image · 输出节点" });
   if (canBeRef) {
     const maxSlots = Math.min(workflow.slots.images.length + 1, opts.image.length);
@@ -88,23 +96,38 @@ export function FlowNodeDrawer({
             <strong style={{ fontSize: 13 }}>画布槽位指派</strong>
             {currentBadge ? <span className={`hcc-tag ${colorCls}`}>{currentBadge}</span> : null}
           </div>
-          <select
-            className="hcc-select"
-            aria-label="画布槽位指派"
-            disabled={assignOptions.length <= 1}
-            value={currentBadge}
-            onChange={(e) => onOverrideSlot(nodeId, e.target.value)}
-          >
-            {assignOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          {assignOptions.length > 1 && (
+            <select
+              className="hcc-select"
+              aria-label="画布槽位指派"
+              value={assignedRole}
+              onChange={(e) => onOverrideSlot(nodeId, e.target.value)}
+            >
+              {assignOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          )}
+          {(negativeFields.length > 0 || negativeKey) && (
+            <label className="hcc-field-label">
+              负向提示词（非必填，可不绑定节点）
+              <select
+                className="hcc-select"
+                aria-label="负向提示词指派"
+                value={negativeKey}
+                onChange={(e) => onOverrideSlot(nodeId, `negative:${e.target.value}`)}
+              >
+                <option value="">未指派</option>
+                {negativeFields.map(({ inputKey }) => (
+                  <option key={inputKey} value={inputKey}>负向提示词 · {inputKey}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className="hcc-small hcc-muted">
-            {assignOptions.length <= 1
+            {assignOptions.length <= 1 && !negativeFields.length && !negativeKey
               ? "此节点不包含可指派的提示词、参考图或图片输出字段。"
-              : "修改后将与「槽位映射」卡片实时同步，并点亮未保存状态。"}
+              : "修改后请在「槽位映射」卡片重新核对并保存。"}
           </span>
         </div>
 
@@ -239,14 +262,25 @@ export function applySlotOverride(
     images: workflow.slots.images.slice(),
   };
 
-  // 先清除该节点原有角色
+  // 同一编码器可分别绑定 prompt 和 negative_prompt，解绑其中之一不影响另一项。
+  if (roleValue.startsWith("negative:")) {
+    const key = roleValue.slice("negative:".length);
+    if (!key && next.negative?.[0] === nodeId) delete next.negative;
+    else if (opts.negative.some((item) => item.nodeId === nodeId && item.inputKey === key)) {
+      next.negative = [nodeId, key];
+    }
+    return next;
+  }
+
+  // 先清除该节点原有的非负向角色
   if (next.prompt[0] === nodeId) next.prompt = ["", ""];
   if (next.output === nodeId) next.output = "";
   const existingRefIdx = next.images.findIndex((p) => p[0] === nodeId);
 
-  if (roleValue === "prompt") {
+  if (roleValue.startsWith("prompt:")) {
     if (existingRefIdx >= 0) next.images.splice(existingRefIdx, 1);
-    const match = opts.prompt.find((item) => item.nodeId === nodeId);
+    const key = roleValue.slice("prompt:".length);
+    const match = opts.prompt.find((item) => item.nodeId === nodeId && item.inputKey === key);
     if (match) next.prompt = [match.nodeId, match.inputKey];
     return next;
   }

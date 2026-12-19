@@ -3,6 +3,7 @@ import type { ComfyWorkflowRecord } from "../../types";
 import { CopyIcon, MaximizeIcon, MinimizeIcon, MinusIcon, PlusIcon, ScanIcon } from "../icons";
 import type { RemoteModelCache } from "../model-param-cards";
 import { computeDagLayout, NODE_HEIGHT, NODE_WIDTH, type FlowNodeRole } from "./dag-layout";
+import { bindViewportWheel } from "./viewport-wheel.mjs";
 import { applySlotOverride, FlowNodeDrawer } from "./flow-node-drawer";
 
 type FlowGraphProps = {
@@ -18,6 +19,7 @@ type FlowGraphProps = {
 
 const ROLE_CLASS: Record<FlowNodeRole, string> = {
   prompt: "hcc-blue",
+  negative: "hcc-red",
   reference: "hcc-violet",
   model: "hcc-warn",
   output: "hcc-good",
@@ -63,6 +65,11 @@ export function FlowGraph({
     setZoom(1);
     setPan([0, 0]);
   }, [workflow.id]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (viewport) return bindViewportWheel(viewport, setZoom);
+  }, [viewMode, fullscreen]);
 
   // 监听视口尺寸以居中自适应
   useEffect(() => {
@@ -259,11 +266,6 @@ export function FlowGraph({
             onPointerDown={handleViewportPointerDown}
             onPointerMove={handleViewportPointerMove}
             onPointerUp={handleViewportPointerUp}
-            onWheel={(e) => {
-              if (!e.ctrlKey && !e.metaKey) return;
-              e.preventDefault();
-              setZoom((z) => Math.max(0.4, Math.min(2.2, +(z - Math.sign(e.deltaY) * 0.12).toFixed(2))));
-            }}
           >
             <div
               className="hcc-plane"
@@ -329,7 +331,10 @@ export function FlowGraph({
 
           <div className="hcc-row hcc-wrap hcc-small">
             <span className="hcc-row hcc-blue" style={{ gap: 5 }}>
-              <i className="hcc-dot" /> 提示词
+              <i className="hcc-dot" /> 正向提示词
+            </span>
+            <span className="hcc-row hcc-red" style={{ gap: 5 }}>
+              <i className="hcc-dot" /> 负向提示词
             </span>
             <span className="hcc-row hcc-violet" style={{ gap: 5 }}>
               <i className="hcc-dot" /> 参考图

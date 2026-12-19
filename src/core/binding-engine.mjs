@@ -1,3 +1,5 @@
+import { fail } from "./errors.mjs";
+
 const MODEL_PATH_KEYS = new Set([
   "ckpt_name",
   "unet_name",
@@ -107,6 +109,18 @@ export function applyRuntimeBindings(graph, slots, params = {}) {
     const target = cloned[String(promptSlot[0])];
     if (target?.inputs) {
       target.inputs[promptSlot[1]] = params.prompt;
+    }
+  }
+
+  // 只覆盖已绑定的字符串字段，绝不替换连线或开关。
+  if (Array.isArray(slots?.negative)) {
+    const [nodeId, key] = slots.negative;
+    if (nodeId === promptSlot?.[0] && key === promptSlot?.[1]) {
+      fail("正向和负向提示词不能绑定同一字段");
+    }
+    const inputs = cloned[nodeId]?.inputs;
+    if (typeof inputs?.[key] === "string" && typeof params.negativePrompt === "string" && params.negativePrompt.trim()) {
+      inputs[key] = params.negativePrompt;
     }
   }
 

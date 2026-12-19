@@ -14,6 +14,7 @@ export type SlotPair = [nodeId: string, inputKey: string];
 
 export type ComfyWorkflowSlots = {
   prompt: SlotPair;
+  negative?: SlotPair;
   images: SlotPair[];
   mask?: SlotPair;
   output: string;
@@ -33,6 +34,7 @@ export type ComfyWorkflowRecord = {
   graph: ComfyGraph;
   originalGraph: ComfyGraph;
   slots: ComfyWorkflowSlots;
+  negativePrompt?: string;
   overrideSize: boolean;
   randomizeSeed: boolean;
   confirmed: boolean;
@@ -84,6 +86,7 @@ export type ChannelProviderModel = {
   label: string;
   capability: "image" | "video" | "text" | "audio";
   groupLabel?: string;
+  supportsNegativePrompt: boolean;
 };
 
 export type ChannelExecutionProgress = {
@@ -103,6 +106,7 @@ export type ChannelProviderImageInput = {
   channel: ModelChannelSnapshot;
   modelId: string;
   prompt: string;
+  negativePrompt?: string;
   systemPrompt?: string;
   images: string[];
   options: {

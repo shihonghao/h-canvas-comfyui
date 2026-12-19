@@ -5,7 +5,7 @@ import { CrosshairIcon, GitForkIcon, MinusIcon, PlusIcon } from "./icons";
 type SlotBindingFormProps = {
   workflow: ComfyWorkflowRecord;
   onChangeSlots: (nextSlots: ComfyWorkflowRecord["slots"]) => void;
-  onChangeMeta: (patch: Partial<Pick<ComfyWorkflowRecord, "overrideSize" | "randomizeSeed" | "confirmed">>) => void;
+  onChangeMeta: (patch: Partial<Pick<ComfyWorkflowRecord, "overrideSize" | "randomizeSeed" | "confirmed" | "negativePrompt">>) => void;
   onLocateNode: (nodeId: string) => void;
 };
 
@@ -21,6 +21,7 @@ export function SlotBindingForm({
 }: SlotBindingFormProps) {
   const opts = choices(workflow.graph);
   const promptVal = encodePair(workflow.slots.prompt);
+  const negativeVal = encodePair(workflow.slots.negative);
   const outputVal = workflow.slots.output || "";
   const promptNode = workflow.slots.prompt[0] ? workflow.graph[workflow.slots.prompt[0]] : undefined;
   const isReady = Boolean(workflow.confirmed && promptVal && outputVal);
@@ -109,6 +110,51 @@ export function SlotBindingForm({
           <code className="hcc-mono">negative_prompt</code>
         </div>
       ) : null}
+
+      <div className="hcc-col hcc-gap-sm">
+        <label className="hcc-small" htmlFor="hcc-negative-slot">负向提示词（非必填，可不绑定节点）</label>
+        <div className="hcc-row">
+          <select
+            id="hcc-negative-slot"
+            className="hcc-select hcc-small"
+            aria-label="负向提示词槽位"
+            value={negativeVal}
+            onChange={(e) => onChangeSlots({
+              ...workflow.slots,
+              negative: e.target.value ? JSON.parse(e.target.value) : undefined,
+            })}
+          >
+            <option value="">{opts.negative.length > 1 ? "不绑定 · 有多个候选，请按需手选" : "不绑定"}</option>
+            {opts.negative.map((item) => (
+              <option key={item.id} value={item.id} disabled={item.id === promptVal}>
+                #{item.nodeId} · {item.classType} → {item.inputKey}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="hcc-btn hcc-btn-icon hcc-muted"
+            aria-label="定位负向提示词节点"
+            disabled={!negativeVal}
+            onClick={() => workflow.slots.negative && onLocateNode(workflow.slots.negative[0])}
+          >
+            <CrosshairIcon size={14} />
+          </button>
+        </div>
+        <label className="hcc-field-label">
+          默认负向提示词
+          <textarea
+            className="hcc-textarea"
+            rows={2}
+            value={workflow.negativePrompt ?? ""}
+            onChange={(e) => onChangeMeta({ negativePrompt: e.target.value })}
+            placeholder="不绑定或留空时保留节点原文"
+          />
+        </label>
+        <span className="hcc-small hcc-muted">
+          仅写入已绑定字段，画布填写的负向提示词优先。不会切换分支。
+        </span>
+      </div>
 
       {/* 参考图 0~N */}
       {workflow.slots.images.map((pair, idx) => {

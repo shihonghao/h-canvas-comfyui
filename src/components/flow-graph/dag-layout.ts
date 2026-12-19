@@ -1,6 +1,6 @@
 import type { ComfyGraph, ComfyWorkflowSlots } from "../../types";
 
-export type FlowNodeRole = "prompt" | "reference" | "model" | "output" | "general";
+export type FlowNodeRole = "prompt" | "negative" | "reference" | "model" | "output" | "general";
 
 export type FlowEdge = {
   id: string;
@@ -44,7 +44,8 @@ const MODEL_INPUT_KEYS = new Set([
 ]);
 
 export function resolveNodeSlotBadge(nodeId: string, slots: ComfyWorkflowSlots): string {
-  if (slots.prompt[0] === nodeId) return "prompt";
+  if (slots.prompt[0] === nodeId) return slots.negative?.[0] === nodeId ? "prompt + negative" : "prompt";
+  if (slots.negative?.[0] === nodeId) return "negative";
   if (slots.output === nodeId) return "output_image";
   const refIdx = slots.images.findIndex((p) => p[0] === nodeId);
   if (refIdx >= 0) return `ref_image_${String(refIdx + 1).padStart(2, "0")}`;
@@ -57,6 +58,7 @@ export function resolveNodeRole(
   slots: ComfyWorkflowSlots,
 ): FlowNodeRole {
   if (slots.prompt[0] === nodeId) return "prompt";
+  if (slots.negative?.[0] === nodeId) return "negative";
   if (slots.output === nodeId) return "output";
   if (slots.images.some((p) => p[0] === nodeId)) return "reference";
   const node = graph[nodeId];

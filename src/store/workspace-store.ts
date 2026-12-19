@@ -84,9 +84,14 @@ export function useWorkspaceState(): WorkspaceState {
 function normalizeStoredWorkflow(raw: any): ComfyWorkflowRecord | null {
   if (!raw || typeof raw !== "object" || !raw.id || !raw.graph || typeof raw.graph !== "object") return null;
   const inferred = inferDefaultSlots(raw.graph);
+  // 旧记录和手动解绑都保持未绑定，不在读取时重新推断负向槽位。
+  const negative = raw.slots?.negative;
+  const hasNegative = Array.isArray(negative) && negative.length === 2 &&
+    negative.every((part) => typeof part === "string" && part.length > 0);
   const slots = raw.slots && typeof raw.slots === "object"
     ? {
         prompt: Array.isArray(raw.slots.prompt) ? raw.slots.prompt : inferred.slots.prompt,
+        ...(hasNegative ? { negative } : {}),
         images: Array.isArray(raw.slots.images) ? raw.slots.images : inferred.slots.images,
         output: typeof raw.slots.output === "string" ? raw.slots.output : inferred.slots.output,
         ...(raw.slots.width ? { width: raw.slots.width } : {}),
@@ -109,6 +114,7 @@ function normalizeStoredWorkflow(raw: any): ComfyWorkflowRecord | null {
     graph: raw.graph,
     originalGraph: raw.originalGraph && typeof raw.originalGraph === "object" ? raw.originalGraph : structuredClone(raw.graph),
     slots,
+    negativePrompt: typeof raw.negativePrompt === "string" ? raw.negativePrompt : "",
     overrideSize: Boolean(raw.overrideSize),
     randomizeSeed: raw.randomizeSeed !== undefined ? Boolean(raw.randomizeSeed) : true,
     confirmed: Boolean(raw.confirmed),
@@ -325,6 +331,7 @@ export function getProviderModelsForChannel(channel: ModelChannelSnapshot): Chan
     id: w.id,
     label: w.name,
     capability: "image",
+    supportsNegativePrompt: Boolean(w.slots.negative),
     groupLabel: w.category === "i2i" ? "图生图" : "文生图",
   }));
 }

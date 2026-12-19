@@ -87,15 +87,15 @@ assert.equal(Object.keys(qwenGraph).length, 25);
 const qwenChoices = choices(qwenGraph);
 const qwenEncode = qwenChoices.prompt.find((x) => x.id === '["encode","prompt"]');
 const qwenPos = qwenChoices.prompt.find((x) => x.id === '["p_pos","text"]');
-const qwenNeg = qwenChoices.prompt.find((x) => x.id === '["p_neg","text"]');
+const qwenNeg = qwenChoices.negative.find((x) => x.id === '["p_neg","text"]');
 assert.ok(qwenEncode, "encode.prompt must be present");
 assert.ok(qwenPos, "p_pos.text must be present");
 assert.ok(qwenNeg, "p_neg.text must be present");
 assert.equal(qwenChoices.prompt.find((x) => x.id === '["encode","negative_prompt"]'), undefined);
 assert.ok(qwenEncode.score >= 96, `encode.prompt score should be >=96, got ${qwenEncode.score}`);
-assert.equal(qwenNeg.score, 5);
+assert.ok(qwenChoices.negative.some((x) => x.id === '["encode","negative_prompt"]'));
 assert.equal(qwenChoices.prompt[0].id, '["encode","prompt"]');
-assert.equal(qwenChoices.prompt.at(-1).id, '["p_neg","text"]');
+assert.ok(!qwenChoices.prompt.some((x) => x.nodeId === "p_neg"));
 assert.ok(qwenChoices.image.some((x) => x.id === '["ref_1","image"]'));
 const qwenOutIds = qwenChoices.output.map((x) => x.id);
 assert.ok(qwenOutIds.includes("save"), "SaveImageAdvanced node save must be in output choices");
@@ -123,7 +123,8 @@ const linkedDual = choices({
   adv: { class_type: "SaveImageAdvanced", inputs: {}, _meta: { title: "output_image" } },
 });
 assert.equal(linkedDual.prompt.find((x) => x.id === '["pos_s","value"]').score, 96);
-assert.equal(linkedDual.prompt.find((x) => x.id === '["neg_s","value"]').score, 5);
+assert.ok(!linkedDual.prompt.some((x) => x.nodeId === "neg_s"));
+assert.ok(linkedDual.negative.some((x) => x.id === '["neg_s","value"]'));
 assert.equal(linkedDual.output.find((x) => x.id === "adv").score, 99);
 assert.equal(linkedDual.output.find((x) => x.id === "prev").score, 50);
 console.log("PASS dual-output upstream positive/negative isolation & PreviewImageAdvanced");
@@ -481,10 +482,12 @@ console.log("PASS auth token non-ASCII/newline/whitespace validation");
     category: "t2i",
     graph: {
       pos: { class_type: "CLIPTextEncode", inputs: { text: "default" }, _meta: { title: "prompt" } },
-      ks: { class_type: "KSampler", inputs: { positive: ["pos", 0], steps: 20, seed: 1 } },
+      neg: { class_type: "CLIPTextEncode", inputs: { text: "original" } },
+      ks: { class_type: "KSampler", inputs: { positive: ["pos", 0], negative: ["neg", 0], steps: 20, seed: 1 } },
       save: { class_type: "SaveImage", inputs: { images: ["ks", 0] }, _meta: { title: "output_image" } },
     },
-    slots: { prompt: ["pos", "text"], images: [], output: "save" },
+    slots: { prompt: ["pos", "text"], negative: ["neg", "text"], images: [], output: "save" },
+    negativePrompt: "workflow default",
     overrideSize: false,
     randomizeSeed: true,
     confirmed: true,
@@ -495,6 +498,7 @@ console.log("PASS auth token non-ASCII/newline/whitespace validation");
     if (path === "/prompt") {
       const body = JSON.parse(init.body);
       assert.equal(body.prompt.pos.inputs.text, "a calm mountain lake");
+      assert.equal(body.prompt.neg.inputs.text, "workflow default");
       assert.notEqual(body.prompt.ks.inputs.seed, 1);
       return Response.json({ prompt_id: "t2i-job" });
     }

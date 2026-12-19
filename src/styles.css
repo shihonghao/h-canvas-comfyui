@@ -561,6 +561,11 @@
   outline: none;
 }
 
+.hcc-workflow-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .hcc-cards {
   display: grid;
   grid-template-columns: 1.1fr 1fr;

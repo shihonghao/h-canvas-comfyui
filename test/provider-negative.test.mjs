@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+// Exercise the actual TS provider, storage and drawer without installing the host or rendering React.
+const bundle = await build({
+  stdin: {
+    contents: `
+      export { comfyChannelProvider as provider } from "./src/channel/provider";
+      export * from "./src/store/workspace-store";
+      export { applySlotOverride } from "./src/components/flow-graph/flow-node-drawer";
+      export { computeDagLayout } from "./src/components/flow-graph/dag-layout";
+    `,
+    resolveDir: fileURLToPath(new URL("../", import.meta.url)),
+  },
+  write: false,
+  bundle: true,
+  format: "esm",
+  plugins: [{
+    name: "no-render",
+    setup(builder) {
+      builder.onResolve({ filter: /^react$/ }, () => ({ path: "react", namespace: "mock" }));
+      builder.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
+        contents: "module.exports = { createElement: () => null }",
+      }));
+    },
+  }],
+});
+const api = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
+const channel = { id: "ch", name: "Test", baseUrl: "https://fixture.invalid" };
+const workflow = {
+  channelId: channel.id, id: "legacy", name: "Legacy", confirmed: true,
+  graph: {
+    enc: { class_type: "TextEncodeQwenImage21", inputs: { prompt: "p", negative_prompt: "original" } },
+    ks: { class_type: "KSampler", inputs: { positive: ["enc", 0], negative: ["enc", 1] } },
+    save: { class_type: "SaveImage", inputs: { images: ["ks", 0] } },
+  },
+  slots: { prompt: ["enc", "prompt"], images: [], output: "save" },
+};
+
+test("drawer assigns and clears the negative field independently of prompt, DAG displays both", () => {
+  const slots = api.applySlotOverride(workflow, "enc", "negative:negative_prompt");
+  assert.deepEqual(slots.negative, ["enc", "negative_prompt"]);
+  const node = api.computeDagLayout(workflow.graph, slots).nodes.find((item) => item.id === "enc");
+  assert.match(node.slotBadge, /negative/);
+  assert.deepEqual(api.applySlotOverride({ ...workflow, slots }, "enc", "negative:"), workflow.slots);
+});
+
+test("saved models advertise bindings and apply canvas > default > original through provider", async (t) => {
+  const data = new Map();
+  const storage = {
+    async get(key) { return structuredClone(data.get(key)); },
+    async set(key, value) { data.set(key, structuredClone(value)); },
+  };
+  await api.initWorkspaceStore(storage);
+  t.after(api.disposeWorkspaceStore);
+  await api.saveWorkflowRecord(workflow);
+  const slots = { ...workflow.slots, negative: ["enc", "negative_prompt"] };
+  await api.saveWorkflowRecord({ ...workflow, id: "bound", name: "Bound", slots, negativePrompt: "default" });
+  await api.saveWorkflowRecord({ ...workflow, id: "blank", name: "Blank", slots, negativePrompt: "  " });
+  api.disposeWorkspaceStore();
+  await api.initWorkspaceStore(storage);
+  const models = api.provider.listModels(channel);
+  assert.deepEqual(Object.fromEntries(models.map((m) => [m.id, m.supportsNegativePrompt])),
+    { bound: true, blank: true, legacy: false });
+
+  const submitted = [];
+  const originalWS = globalThis.WebSocket;
+  globalThis.WebSocket = undefined;
+  t.after(() => { globalThis.WebSocket = originalWS; });
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    switch (new URL(url).pathname) {
+      case "/system_stats": return Response.json({ system: { os: "linux" }, devices: [] });
+      case "/prompt":
+        submitted.push(JSON.parse(init.body).prompt.enc.inputs.negative_prompt);
+        return Response.json({ prompt_id: "fixture" });
+      case "/history/fixture":
+        return Response.json({ fixture: { outputs: { save: { images: [{ filename: "image.png" }] } } } });
+      case "/view": return new Response(new Blob(["png"], { type: "image/png" }));
+      default: throw new Error("Unexpected endpoint");
+    }
+  });
+  const input = { channel, prompt: "p", images: [], options: { count: 1 } };
+  for (const params of [
+    { modelId: "bound", negativePrompt: "canvas" },
+    { modelId: "bound", negativePrompt: "  " },
+    { modelId: "bound" },
+    { modelId: "blank" },
+    { modelId: "legacy", negativePrompt: "ignored" },
+  ]) await api.provider.generateImages({ ...input, ...params });
+  assert.deepEqual(submitted, ["canvas", "default", "default", "original", "original"]);
+});
