@@ -3,7 +3,7 @@ import { Dropdown } from "../components/dropdown";
 import { ClockIcon, LayersIcon, MemoryStickIcon, RefreshIcon, ServerIcon, WorkflowIcon } from "../components/icons";
 import { gb, machineKey, useMachine, type Sample } from "../components/use-machine";
 import { readWorkflowsQuery } from "../components/navigation";
-import { modelCategories } from "../core/machine.mjs";
+import { modelCategories, SAMPLE_LIMIT } from "../core/machine.mjs";
 import { useWorkspaceState } from "../store/workspace-store";
 import type { ComfyChannelMeta } from "../types";
 import { ComfyWorkflowsPage } from "./workflows-page";
@@ -95,7 +95,7 @@ function MachineView({ machine, channels, select, workflows }: {
         </div> : <div className="hcc-empty">显存用量未知</div>}
       </section>
       <section className="hcc-card">
-        <div className="hcc-row hcc-wrap"><h3>显存趋势 · GB</h3><small className="hcc-push hcc-muted">本次会话 · 每 5 秒采样</small></div>
+        <div className="hcc-row hcc-wrap"><h3>显存趋势 · GB</h3><small className="hcc-push hcc-muted">本次会话 · 每 5 秒采样 · 最近 {SAMPLE_LIMIT} 次</small></div>
         {vram ? <Trend samples={samples} total={vram.total} /> : <div className="hcc-empty">暂无可用采样</div>}
       </section>
     </div>

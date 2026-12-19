@@ -109,3 +109,49 @@ test("local history isolates identical prompt IDs by channel and address", async
   assert.equal(api.getJobsByChannel("a", "https://two.invalid")[0].status, "submitted");
   assert.deepEqual(api.getJobsByChannel("a", "https://other.invalid"), []);
 });
+
+for (const scenario of ["empty", "missing", "unreadable"]) {
+  test("history ignores legacy jobs when jobs_v2 is " + scenario, async (t) => {
+    const legacy = { promptId: "old", channelId: channel.id, baseUrl: channel.baseUrl };
+    const reads = [];
+    const writes = [];
+    await api.initWorkspaceStore({
+      async get(key) {
+        reads.push(key);
+        if (key === "jobs") return [legacy];
+        if (key !== "jobs_v2") return;
+        if (scenario === "unreadable") throw new Error("read failed");
+        return scenario === "empty" ? [] : undefined;
+      },
+      async set(key, value) { writes.push([key, value]); },
+    });
+    t.after(api.disposeWorkspaceStore);
+    const visible = api.getJobsByChannel(channel.id, channel.baseUrl);
+    await api.updateJobStatus(channel.id, channel.baseUrl, "old", "completed");
+    assert.deepEqual({ legacyRead: reads.includes("jobs"), visible, writes }, { legacyRead: false, visible: [], writes: [] });
+    const fresh = { ...legacy, promptId: "new", status: "submitted" };
+    if (scenario === "unreadable") {
+      await assert.rejects(api.recordAcceptedJob(fresh), /read failed/);
+      assert.deepEqual(writes, []);
+    } else {
+      await api.recordAcceptedJob(fresh);
+      assert.deepEqual(writes, [["jobs_v2", [fresh]]]);
+    }
+  });
+}
+
+test("status updates use current jobs_v2 and never restore a removed record from memory", async (t) => {
+  const job = { channelId: channel.id, baseUrl: channel.baseUrl, promptId: "id", status: "submitted" };
+  const data = new Map([["jobs_v2", [job]]]);
+  await api.initWorkspaceStore({
+    async get(key) { return structuredClone(data.get(key)); },
+    async set(key, value) { data.set(key, value); },
+  });
+  t.after(api.disposeWorkspaceStore);
+  await api.updateJobStatus(channel.id, channel.baseUrl, "id", "completed");
+  assert.deepEqual(data.get("jobs_v2"), [{ ...job, status: "completed" }]);
+  data.delete("jobs_v2");
+  await api.updateJobStatus(channel.id, channel.baseUrl, "id", "failed");
+  assert.equal(data.has("jobs_v2"), false);
+  assert.deepEqual(api.getJobsByChannel(channel.id, channel.baseUrl), []);
+});

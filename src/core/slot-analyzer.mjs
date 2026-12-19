@@ -58,6 +58,8 @@ export function choices(graph) {
     const n = graph[id];
     if (!n?.inputs) return;
     if (mode === "neg") {
+      // 清零后的条件不再携带上游提示词，不能把共用的正向编码器当作负向来源。
+      if (n.class_type === "ConditioningZeroOut") return;
       const port = `${id}:${slot}`;
       if (negativePorts.has(port)) return;
       negativePorts.add(port);

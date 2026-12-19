@@ -1,5 +1,12 @@
 import { check, client, getQueueStatus } from "./comfy-client.mjs";
 
+// About ten minutes at five-second intervals. Manual refreshes share the same bound.
+export const SAMPLE_LIMIT = 120;
+
+export function appendSample(previous, sample) {
+  return [...previous.slice(1 - SAMPLE_LIMIT), sample];
+}
+
 export const modelCategories = [
   ["Checkpoint", "checkpoints", "CheckpointLoaderSimple", "ckpt_name"],
   ["LoRA", "loras", "LoraLoader", "lora_name"],

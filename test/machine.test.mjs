@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelCounts, readMachine } from "../src/core/machine.mjs";
+import { appendSample, modelCounts, readMachine } from "../src/core/machine.mjs";
+import { check, fetchRemoteModels } from "../src/core/comfy-client.mjs";
 import { importHistoryImage } from "../src/core/canvas-import.mjs";
 
 const config = { base: "https://machine.invalid" };
@@ -58,4 +59,46 @@ test("canvas import uses current project, center and files only, with no replace
   controller.abort();
   await assert.rejects(importHistoryImage(ctx, scope, file), { name: "AbortError" });
   assert.equal(calls.length, 1);
+});
+
+test("successful system stats never echo the credential into GPU or OS labels", async (t) => {
+  const secret = ["mock", "echo", "token"].join("-");
+  const stats = { system: { os: "Linux " + secret }, devices: [{ name: "cuda:0 GPU " + secret }] };
+  t.mock.method(globalThis, "fetch", async (url) => Response.json(url.endsWith("/queue") ? {} : stats));
+  const auth = { ...config, mode: "bearer" };
+  const snapshot = await readMachine(auth, secret);
+  const probe = await check(auth, secret);
+  const labels = [snapshot.gpu, snapshot.os, probe.gpuName, probe.os];
+  assert.deepEqual(labels.map((label) => label.includes(secret)), [false, false, false, false]);
+  stats.system.os = "Linux";
+  stats.devices[0].name = "cuda:0 GPU (test)";
+  const clean = await readMachine(auth, secret);
+  assert.equal(clean.gpu, stats.devices[0].name);
+  assert.equal(clean.os, stats.system.os);
+});
+
+test("successful model responses never offer token-bearing filenames for display or persistence", async (t) => {
+  const secret = ["mock", "api", "key"].join("-");
+  const names = ["model (v1).safetensors", secret + ".safetensors"];
+  const descriptor = { category: "vae", classType: "VAELoader", inputKey: "vae_name" };
+  let fallback = false;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/vae")) return Response.json(fallback ? [] : names.map((name) => ({ name })));
+    return Response.json({ VAELoader: { input: { required: { vae_name: [names] } } } });
+  });
+  for (fallback of [false, true]) {
+    const models = await fetchRemoteModels({ ...config, mode: "key" }, secret, descriptor);
+    assert.equal(models.length, 1);
+    assert.equal(models[0].name, names[0]);
+  }
+});
+
+test("the trend keeps the latest 120 real samples in order across repeated rollovers", () => {
+  let samples = [];
+  const input = Array.from({ length: 375 }, (_, i) => ({ at: i * 5000, used: i % 10 }));
+  for (const sample of input) {
+    samples = appendSample(samples, sample);
+    assert.ok(samples.length <= 120);
+  }
+  assert.deepEqual(samples, input.slice(-120));
 });

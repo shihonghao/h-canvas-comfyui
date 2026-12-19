@@ -137,7 +137,7 @@ export async function initWorkspaceStore(storage: PluginStorage): Promise<void> 
     ? rawWorkflows.map(normalizeStoredWorkflow).filter((w): w is ComfyWorkflowRecord => Boolean(w))
     : [];
 
-  let jobs = Array.isArray(rawJobs) ? rawJobs : [];
+  const jobs = Array.isArray(rawJobs) ? rawJobs : [];
   let dirtyMirrorCleaned = false;
   const channels = Array.isArray(rawChannels)
     ? rawChannels
@@ -155,7 +155,7 @@ export async function initWorkspaceStore(storage: PluginStorage): Promise<void> 
         })
     : [];
 
-  // 兼容平滑读取 v1 旧存储（仅只读迁移，不破坏旧键）
+  // 仅工作流兼容旧配置。任务历史始终只读写 jobs_v2。
   if (!workflows.length) {
     const legacy = await storage.get<{ base?: string; flows?: any[] }>("config").catch(() => null);
     if (Array.isArray(legacy?.flows) && legacy.flows.length) {
@@ -164,21 +164,6 @@ export async function initWorkspaceStore(storage: PluginStorage): Promise<void> 
         .filter((w): w is ComfyWorkflowRecord => Boolean(w));
     }
   }
-  if (!jobs.length) {
-    const legacyJobs = await storage.get<any[]>("jobs").catch(() => null);
-    if (Array.isArray(legacyJobs) && legacyJobs.length) {
-      jobs = legacyJobs.map((j) => ({
-        promptId: String(j.id || j.promptId || ""),
-        channelId: String(j.channelId || ""),
-        workflowId: String(j.flow || j.workflowId || ""),
-        workflowName: String(j.model || j.workflowName || "ComfyUI 工作流"),
-        baseUrl: String(j.base || j.baseUrl || ""),
-        status: "submitted" as const,
-        createdAt: String(j.time || j.createdAt || new Date().toISOString()),
-      })).filter((j) => j.promptId);
-    }
-  }
-
   // 若宿主已通过 onChannelsSync 同步过活跃渠道，以 liveChannels 为准；否则合并安全镜像
   const mergedChannels = state.hasLiveSync ? [...state.liveChannels] : [...channels];
   if (!state.hasLiveSync) {
@@ -378,13 +363,12 @@ export async function setDefaultWorkflow(channelId: string, workflowId: string):
 export function recordAcceptedJob(job: ComfyAcceptedJob): Promise<void> {
   const storage = storageRef;
   const write = jobWriteQueue.then(async () => {
-    const existing = storage ? (await storage.get<ComfyAcceptedJob[]>(JOBS_KEY)) || state.jobs : state.jobs;
+    if (!storage) throw new Error("任务存储尚未初始化");
+    const existing = (await storage.get<ComfyAcceptedJob[]>(JOBS_KEY)) ?? [];
     const deduped = existing.filter((item) => item.channelId !== job.channelId || item.baseUrl !== job.baseUrl || item.promptId !== job.promptId);
     const next = [job, ...deduped].slice(0, MAX_JOBS);
-    if (storage) {
-      await storage.set(JOBS_KEY, next);
-    }
-    setState({ jobs: next });
+    await storage.set(JOBS_KEY, next);
+    if (storage === storageRef) setState({ jobs: next });
   });
   jobWriteQueue = write.catch(() => {});
   return write;
@@ -393,11 +377,20 @@ export function recordAcceptedJob(job: ComfyAcceptedJob): Promise<void> {
 export function updateJobStatus(channelId: string, baseUrl: string, promptId: string, status: ComfyAcceptedJob["status"]): Promise<void> {
   const storage = storageRef;
   const write = jobWriteQueue.then(async () => {
-    const next = state.jobs.map((j) => (j.channelId === channelId && j.baseUrl === baseUrl && j.promptId === promptId ? { ...j, status } : j));
-    if (storage) {
-      await storage.set(JOBS_KEY, next);
+    if (!storage) return;
+    // 查回期间历史可能已被清空或替换。只更新仍存在的记录，不能用内存快照恢复它。
+    const existing = await storage.get<ComfyAcceptedJob[]>(JOBS_KEY).catch(() => null);
+    if (storage !== storageRef) return;
+    const jobs = Array.isArray(existing) ? existing : [];
+    const index = jobs.findIndex((j) => j.channelId === channelId && j.baseUrl === baseUrl && j.promptId === promptId);
+    if (index < 0 || jobs[index].status === status) {
+      setState({ jobs });
+      return;
     }
-    setState({ jobs: next });
+    const next = jobs.slice();
+    next[index] = { ...jobs[index], status };
+    await storage.set(JOBS_KEY, next);
+    if (storage === storageRef) setState({ jobs: next });
   });
   jobWriteQueue = write.catch(() => {});
   return write.catch(() => {});

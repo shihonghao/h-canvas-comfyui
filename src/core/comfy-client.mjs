@@ -87,10 +87,10 @@ export async function check(config, secret = "", signal) {
   const vramUsedPercent = vramTotal > 0 ? Math.min(100, Math.round((vramUsed / vramTotal) * 100)) : 0;
 
   return {
-    os: data.system.os,
+    os: scrubSecret(data.system.os, secret),
     hostOs: detectComfyuiHostOs(data),
     devices: data.devices,
-    gpuName: typeof primary?.name === "string" && primary.name.trim() ? primary.name.trim() : "CPU / 未知设备",
+    gpuName: typeof primary?.name === "string" && primary.name.trim() ? scrubSecret(primary.name.trim(), secret) : "CPU / 未知设备",
     vramTotal,
     vramFree,
     vramUsed,
@@ -207,6 +207,8 @@ const EXPERIMENT_CATEGORY_MAP = {
  */
 export async function fetchRemoteModels(config, secret = "", { category, classType, inputKey }, signal) {
   const req = client(config, secret, signal);
+  // 权重名会写回工作流，含凭据的候选直接丢弃，不把脱敏占位符当作文件名。
+  const safeName = (name) => typeof name === "string" && name.trim() && scrubSecret(name, secret) === name;
   const endpointCat = EXPERIMENT_CATEGORY_MAP[String(category || "").toLowerCase()] || String(category || "checkpoints");
 
   let firstError = null;
@@ -214,7 +216,7 @@ export async function fetchRemoteModels(config, secret = "", { category, classTy
     const data = await req(`/api/experiment/models/${encodeURIComponent(endpointCat)}`, {}, 15000, "json");
     if (Array.isArray(data) && data.length > 0) {
       return data
-        .filter((item) => item && typeof item.name === "string" && item.name.trim())
+        .filter((item) => safeName(item?.name))
         .map((item) => ({
           name: item.name.trim(),
           size: typeof item.size === "number" ? item.size : undefined,
@@ -234,7 +236,7 @@ export async function fetchRemoteModels(config, secret = "", { category, classTy
     const list = Array.isArray(fieldSpec) && Array.isArray(fieldSpec[0]) ? fieldSpec[0] : null;
     if (list) {
       return list
-        .filter((item) => typeof item === "string" && item.trim())
+        .filter(safeName)
         .map((name) => ({ name: name.trim() }));
     }
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { freeMemory, Notice } from "../core/index.mjs";
-import { modelCounts, readMachine } from "../core/machine.mjs";
+import { appendSample, modelCounts, readMachine } from "../core/machine.mjs";
 import { getChannelToken, subscribeVault } from "../store/credential-vault";
 import type { ComfyChannelMeta } from "../types";
 
@@ -39,7 +39,7 @@ export function useMachine(channel: ComfyChannelMeta, dashboard = false) {
       setError("");
       if (dashboard && data.vram) {
         const sample = { at: data.at, used: data.vram.used };
-        setSamples((previous) => [...previous, sample]);
+        setSamples((previous) => appendSample(previous, sample));
       }
       if (dashboard && (manual || !catalog.current)) {
         catalog.current?.abort();

@@ -79,3 +79,25 @@ test("conflicting or stale bindings cannot be confirmed or overwrite the positiv
   assert.throws(() => applyRuntimeBindings(graph, bad, { prompt: "p", negativePrompt: "n" }), /同一字段/);
   assert.throws(() => validateWorkflow({ ...workflow, slots: { ...slots, negative: ["595", "switch"] } }), /负向/);
 });
+
+test("ConditioningZeroOut leaves the shared positive prompt valid without creating a negative slot", () => {
+  const shared = {
+    enc: { class_type: "CLIPTextEncode", inputs: { text: "p" } },
+    zero: { class_type: "ConditioningZeroOut", inputs: { conditioning: ["enc", 0] } },
+    sampler: { class_type: "KSampler", inputs: { positive: ["enc", 0], negative: ["zero", 0] } },
+    save: { class_type: "SaveImage", inputs: { images: ["sampler", 0] } },
+  };
+  const original = { prompt: ["enc", "text"], output: "save", images: [] };
+  validateWorkflow({ name: "prior", graph: shared, slots: original, confirmed: true });
+  assert.deepEqual(inferDefaultSlots(shared).slots, original);
+  assert.deepEqual(choices(shared).negative, []);
+
+  const mixed = {
+    ...shared,
+    neg: { class_type: "CLIPTextEncode", inputs: { text: "n" } },
+    choose: switchNode("zero", "neg"),
+    sampler: { class_type: "KSampler", inputs: { positive: ["enc", 0], negative: ["choose", 0] } },
+  };
+  assert.deepEqual(choices(mixed).prompt.map((x) => x.nodeId), ["enc"]);
+  assert.deepEqual(inferDefaultSlots(mixed).slots.negative, ["neg", "text"]);
+});
