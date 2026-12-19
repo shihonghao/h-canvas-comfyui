@@ -1,3 +1,4 @@
+import { Dropdown } from "./dropdown";
 import { findModelParamNodes, findStepNode } from "../core/index.mjs";
 import type { ComfyWorkflowRecord } from "../types";
 import { RefreshIcon, SlidersIcon } from "./icons";
@@ -146,11 +147,11 @@ export function ModelParamCards({
                     </div>
                   </div>
                 ) : (
-                  <select
+                  <Dropdown
                     className="hcc-select hcc-mono"
                     aria-label={`${m.label} 远端权重`}
                     value={m.currentValue}
-                    onChange={(e) => onUpdateNodeInput(m.nodeId, m.inputKey, e.target.value)}
+                    onChange={(value) => onUpdateNodeInput(m.nodeId, m.inputKey, value)}
                   >
                     {!items.some((it) => it.name === m.currentValue) && m.currentValue ? (
                       <option value={m.currentValue}>{m.currentValue}（当前值）</option>
@@ -163,7 +164,7 @@ export function ModelParamCards({
                         </option>
                       );
                     })}
-                  </select>
+                  </Dropdown>
                 )}
               </div>
             );

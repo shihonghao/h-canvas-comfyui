@@ -1,3 +1,4 @@
+import { Dropdown } from "../components/dropdown";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   address,
@@ -15,7 +16,7 @@ import {
   setDefaultWorkflow,
   useWorkspaceState,
 } from "../store/workspace-store";
-import type { ComfyWorkflowRecord, PluginContext } from "../types";
+import type { ComfyWorkflowRecord } from "../types";
 import { FlowGraph } from "../components/flow-graph/flow-graph";
 import {
   CopyIcon,
@@ -38,9 +39,12 @@ import { WorkflowImportDialog } from "../components/workflow-import-dialog";
 
 type CategoryFilter = "all" | "t2i" | "i2i";
 
-export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
+export function ComfyWorkflowsPage({ embedded, onBack }: {
+  embedded?: ReturnType<typeof readWorkflowsQuery>;
+  onBack?: () => void;
+}) {
   const ws = useWorkspaceState();
-  const initialQuery = useMemo(() => readWorkflowsQuery(), []);
+  const initialQuery = useMemo(() => embedded ?? readWorkflowsQuery(), [embedded]);
 
   const [channelId, setChannelId] = useState<string>(initialQuery.channelId);
   const [activeId, setActiveId] = useState<string>(initialQuery.id);
@@ -68,6 +72,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
 
   // 监听浏览历史 query 变更（深链跳转）
   useEffect(() => {
+    if (embedded) return;
     const onPop = () => {
       const q = readWorkflowsQuery();
       if (q.channelId) setChannelId(q.channelId);
@@ -76,7 +81,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [embedded]);
 
   // 推断所有可用 ComfyUI 实例列表（来自镜像渠道 + 已有工作流的 channelId 兜底）
   const availableChannels = useMemo(() => {
@@ -91,8 +96,8 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
         });
       }
     }
-    return Array.from(map.values());
-  }, [ws.channels, ws.workflows]);
+    return Array.from(map.values()).filter((c) => !embedded || c.id === embedded.channelId);
+  }, [ws.channels, ws.workflows, embedded]);
 
   const currentChannel = useMemo(
     () => availableChannels.find((c) => c.id === channelId) || availableChannels[0] || null,
@@ -135,7 +140,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
 
   // 同步当前状态到 URL query（replaceState，不污染后退栈）
   useEffect(() => {
-    if (typeof window === "undefined" || !currentChannel) return;
+    if (embedded || typeof window === "undefined" || !currentChannel) return;
     const nextUrl = buildWorkflowsUrl({
       channelId: currentChannel.id,
       id: currentSaved?.id || "",
@@ -148,7 +153,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
         // ignore
       }
     }
-  }, [currentChannel, currentSaved?.id, category]);
+  }, [embedded, currentChannel, currentSaved?.id, category]);
 
   const work: ComfyWorkflowRecord | null = currentSaved ? drafts[currentSaved.id] || currentSaved : null;
   const isDirty = Boolean(currentSaved && drafts[currentSaved.id]);
@@ -166,6 +171,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
   );
 
   // 拉取远端模型权重（支持 /api/experiment/models/{cat} + /object_info 回退）
+  const weightsController = useRef<AbortController | null>(null);
   const loadRemoteWeights = useCallback(
     async (targetWorkflow: ComfyWorkflowRecord | null, force = false) => {
       if (!targetWorkflow || !currentChannel?.baseUrl) return;
@@ -188,11 +194,13 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
       const secret = getChannelToken(currentChannel.id, currentChannel.baseUrl, currentChannel.authMode);
       const pendingKeys: string[] = [];
       for (const key of uniqueTargets.keys()) {
-        if (force || !modelCache[key] || modelCache[key].status === "idle") {
+        if (force || !weightsController.current || !modelCache[key] || modelCache[key].status === "idle") {
           pendingKeys.push(key);
         }
       }
       if (!pendingKeys.length) return;
+      const controller = weightsController.current ??= new AbortController();
+      const { signal } = controller;
 
       setModelCache((prev) => {
         const next = { ...prev };
@@ -210,9 +218,12 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
               { base: currentChannel.baseUrl, mode: currentChannel.authMode },
               secret,
               target,
+              signal,
             );
+            if (signal.aborted) return;
             setModelCache((prev) => ({ ...prev, [key]: { status: "ok", items } }));
           } catch (err) {
+            if (signal.aborted) return;
             const msg = err instanceof Notice ? err.message : "拉取模型失败";
             setModelCache((prev) => ({ ...prev, [key]: { status: "error", items: [], error: msg } }));
           }
@@ -224,12 +235,16 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
 
   useEffect(() => {
     setModelCache({});
-  }, [currentChannel?.id, currentChannel?.baseUrl]);
+    return () => {
+      weightsController.current?.abort();
+      weightsController.current = null;
+    };
+  }, [currentChannel?.id, currentChannel?.baseUrl, currentChannel?.authMode]);
 
   useEffect(() => {
     void loadRemoteWeights(work, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [work?.id, currentChannel?.id, currentChannel?.baseUrl]);
+  }, [work?.id, currentChannel?.id, currentChannel?.baseUrl, currentChannel?.authMode]);
 
   const handleImport = async (record: ComfyWorkflowRecord) => {
     setImportOpen(false);
@@ -363,13 +378,14 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
           <strong style={{ fontSize: 16 }}>ComfyUI 工作流</strong>
         </div>
 
-        {availableChannels.length > 0 ? (
-          <select
+        {onBack && <button type="button" className="hcc-btn hcc-btn-outline" onClick={onBack}>{embedded ? "返回工作流" : "返回驾驶舱"}</button>}
+        {embedded ? <strong>{currentChannel?.name}</strong> : availableChannels.length > 0 ? (
+          <Dropdown
             className="hcc-select hcc-select-fit"
             aria-label="切换 ComfyUI 实例"
             value={currentChannel?.id || ""}
-            onChange={(e) => {
-              setChannelId(e.target.value);
+            onChange={(value) => {
+              setChannelId(value);
               setSelectedNodeId(null);
             }}
           >
@@ -378,7 +394,7 @@ export function ComfyWorkflowsPage(_props: { ctx: PluginContext }) {
                 {c.name}
               </option>
             ))}
-          </select>
+          </Dropdown>
         ) : null}
 
         <div className="hcc-push" />

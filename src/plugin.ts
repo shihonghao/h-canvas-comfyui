@@ -3,14 +3,15 @@ import { comfyChannelProvider, COMFY_PROVIDER_ID } from "./channel/provider";
 import { WorkflowIcon } from "./components/icons";
 import { ComfyMonitorAction } from "./components/monitor-action";
 import { WORKFLOWS_PAGE_ID } from "./components/navigation";
-import { ComfyWorkflowsPage } from "./pages/workflows-page";
+import { Dashboard } from "./pages/dashboard";
 import { setup } from "./setup";
 import styles from "./styles.css?inline";
-import type { PluginContext } from "./types";
+import type { CanvasScope, PluginContext } from "./types";
 
 const MONITOR_ACTION_ID = "h-canvas-comfyui:monitor";
 
 type ApplicationActionTarget = {
+  canvasScope?: CanvasScope;
   variant?: "default" | "canvas";
   region?: "status" | "canvas-leading";
 };
@@ -29,10 +30,10 @@ export default {
       id: WORKFLOWS_PAGE_ID,
       value: {
         id: WORKFLOWS_PAGE_ID,
-        title: "ComfyUI 工作流",
+        title: "ComfyUI",
         icon: createElement(WorkflowIcon, { size: 16 }),
         navigation: true,
-        Content: ComfyWorkflowsPage,
+        Content: Dashboard,
       },
     },
     {
@@ -55,7 +56,7 @@ export default {
             id: MONITOR_ACTION_ID,
             title: "ComfyUI 显存与队列监控",
             type: "content" as const,
-            content: createElement(ComfyMonitorAction, { ctx }),
+            content: createElement(ComfyMonitorAction, { ctx, canvasScope: target.canvasScope }),
           };
           return [monitorItem, ...items.filter((item) => item?.id !== MONITOR_ACTION_ID)];
         },

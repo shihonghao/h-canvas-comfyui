@@ -313,7 +313,7 @@ export async function recoverPromptResult(config, secret = "", promptId, outputN
       fail("执行失败，未取得有效图片");
     }
     const imageDataUrl = await blobToDataUrl(blob);
-    return { status: "completed", imageDataUrl, filename: file.filename };
+    return { status: "completed", imageDataUrl, blob, filename: file.filename };
   }
 
   const hasOtherOutputs = Boolean(row?.outputs && typeof row.outputs === "object" && Object.keys(row.outputs).length > 0);

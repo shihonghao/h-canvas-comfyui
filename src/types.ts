@@ -66,6 +66,8 @@ export type PluginStorage = {
   remove(key: string): Promise<void>;
 };
 
+export type CanvasScope = { projectId: string; signal: AbortSignal };
+
 export type PluginContext = {
   readonly id: string;
   readonly signal: AbortSignal;

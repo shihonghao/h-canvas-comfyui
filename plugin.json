@@ -1,5 +1,5 @@
 {
-  "name": "ComfyUI 工作流",
-  "description": "通过原生渠道提供方接入本地或远程 ComfyUI，支持多机实例、可视化节点流图、PNG/WebP 原图导入、实时进度与显存监控。",
+  "name": "ComfyUI",
+  "description": "通过原生渠道提供方接入本地或远程 ComfyUI，支持多机驾驶舱、工作流管理、可视化节点流图与画布任务历史。",
   "author": "shihonghao"
 }

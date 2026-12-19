@@ -379,7 +379,7 @@ export function recordAcceptedJob(job: ComfyAcceptedJob): Promise<void> {
   const storage = storageRef;
   const write = jobWriteQueue.then(async () => {
     const existing = storage ? (await storage.get<ComfyAcceptedJob[]>(JOBS_KEY)) || state.jobs : state.jobs;
-    const deduped = existing.filter((item) => item.promptId !== job.promptId);
+    const deduped = existing.filter((item) => item.channelId !== job.channelId || item.baseUrl !== job.baseUrl || item.promptId !== job.promptId);
     const next = [job, ...deduped].slice(0, MAX_JOBS);
     if (storage) {
       await storage.set(JOBS_KEY, next);
@@ -390,10 +390,10 @@ export function recordAcceptedJob(job: ComfyAcceptedJob): Promise<void> {
   return write;
 }
 
-export function updateJobStatus(promptId: string, status: ComfyAcceptedJob["status"]): Promise<void> {
+export function updateJobStatus(channelId: string, baseUrl: string, promptId: string, status: ComfyAcceptedJob["status"]): Promise<void> {
   const storage = storageRef;
   const write = jobWriteQueue.then(async () => {
-    const next = state.jobs.map((j) => (j.promptId === promptId ? { ...j, status } : j));
+    const next = state.jobs.map((j) => (j.channelId === channelId && j.baseUrl === baseUrl && j.promptId === promptId ? { ...j, status } : j));
     if (storage) {
       await storage.set(JOBS_KEY, next);
     }
@@ -403,6 +403,7 @@ export function updateJobStatus(promptId: string, status: ComfyAcceptedJob["stat
   return write.catch(() => {});
 }
 
-export function getJobsByChannel(channelId: string): ComfyAcceptedJob[] {
-  return state.jobs.filter((j) => !channelId || j.channelId === channelId || !j.channelId);
+export function getJobsByChannel(channelId: string, baseUrl: string): ComfyAcceptedJob[] {
+  const base = sanitizeChannelBaseUrl(baseUrl);
+  return state.jobs.filter((j) => j.channelId === channelId && base && sanitizeChannelBaseUrl(j.baseUrl) === base);
 }

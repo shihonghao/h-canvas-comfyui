@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { address, check, isMixedContentUrl, Notice, validateToken } from "../core/index.mjs";
 import {
   clearChannelToken,
@@ -31,7 +31,7 @@ import {
   TimerIcon,
 } from "../components/icons";
 import { LimitsDialog, MixedContentDialog } from "../components/mixed-content-dialog";
-import { navigateToWorkflows } from "../components/navigation";
+import { ComfyWorkflowsPage } from "../pages/workflows-page";
 import { TaskHistoryDrawer } from "../components/job-history-drawer";
 
 type TestState =
@@ -55,7 +55,7 @@ function workflowSizeKb(w: ComfyWorkflowRecord): string {
   }
 }
 
-export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: ChannelProviderEditorProps) {
+export function ComfyChannelEditor({ channel, onChange }: ChannelProviderEditorProps) {
   useWorkspaceState();
   const authMode = readAuthMode(channel.providerConfig);
   const [urlDraft, setUrlDraft] = useState(channel.baseUrl);
@@ -63,6 +63,12 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
   const [helpOpen, setHelpOpen] = useState(false);
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [tab, setTab] = useState<"connection" | "workflows">("connection");
+  const [editor, setEditor] = useState<{ id: string; category: "all" | "t2i" | "i2i" } | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (editor && !dialog.current?.open) dialog.current?.showModal();
+  }, [editor]);
   const [jobsOpen, setJobsOpen] = useState(false);
 
   useEffect(() => {
@@ -93,7 +99,7 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
 
   const mixedContent = useMemo(() => isMixedContentUrl(urlDraft), [urlDraft]);
   const workflows = getWorkflowsByChannel(channel.id);
-  const jobs = getJobsByChannel(channel.id);
+  const jobs = getJobsByChannel(channel.id, channel.baseUrl);
 
   const handleAuthModeChange = (nextMode: AuthMode) => {
     if (nextMode === authMode) return;
@@ -183,8 +189,7 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
 
   const openWorkflowManager = (workflowId?: string, category?: "all" | "t2i" | "i2i") => {
     syncChannelMeta(channel);
-    onCloseSettings();
-    navigateToWorkflows({ channelId: channel.id, id: workflowId, category });
+    setEditor({ id: workflowId ?? "", category: category ?? "all" });
   };
 
   const groups: Array<{ key: "t2i" | "i2i"; label: string; items: ComfyWorkflowRecord[] }> = [
@@ -194,6 +199,13 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
 
   return (
     <div className="hcc-root hcc-col" style={{ height: "100%", minHeight: 0 }}>
+      <div className="hcc-row hcc-channel-tabs">
+        <div className="hcc-seg">
+          <button type="button" className="hcc-seg-btn" data-active={tab === "connection"} aria-pressed={tab === "connection"} onClick={() => setTab("connection")}>连接配置</button>
+          <button type="button" className="hcc-seg-btn" data-active={tab === "workflows"} aria-pressed={tab === "workflows"} onClick={() => setTab("workflows")}>工作流（{workflows.length}）</button>
+        </div>
+      </div>
+      {tab === "connection" ? (
       <div className="hcc-col hcc-gap hcc-grow" style={{ padding: "18px 20px", overflowY: "auto" }}>
         {/* 基础信息 */}
         <div className="hcc-grid-1-2">
@@ -333,8 +345,9 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
           )}
         </div>
 
-        <hr className="hcc-hr" />
-
+      </div>
+      ) : (
+      <div className="hcc-col hcc-gap hcc-grow hcc-workflow-scroll" style={{ padding: "18px 20px" }}>
         {/* 已绑定工作流矩阵 */}
         <div className="hcc-row">
           <strong style={{ fontSize: 14 }}>已绑定工作流</strong>
@@ -344,7 +357,7 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
             className="hcc-btn hcc-btn-outline hcc-push"
             onClick={() => openWorkflowManager()}
           >
-            打开工作流管理
+            打开全屏工作流管理
             <ArrowUpRightIcon size={14} />
           </button>
         </div>
@@ -377,7 +390,10 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
                     className="hcc-btn hcc-btn-link hcc-grow hcc-cut"
                     onClick={() => openWorkflowManager(wf.id)}
                   >
-                    <span className="hcc-cut">{wf.name}</span>
+                    <span className="hcc-col hcc-cut">
+                      <span className="hcc-cut">{wf.name}</span>
+                      <small className="hcc-muted">负向提示词 · {wf.slots.negative ? "#" + wf.slots.negative.join(" / ") : "未绑定"}</small>
+                    </span>
                   </button>
 
                   <span className={`hcc-tag ${wf.confirmed ? "hcc-good" : "hcc-warn"}`}>
@@ -422,6 +438,10 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
         ))}
       </div>
 
+      )}
+      <dialog ref={dialog} className="hcc-editor-full" aria-label="全屏工作流管理" onClose={() => setEditor(null)}>
+        {editor && <ComfyWorkflowsPage embedded={{ ...editor, channelId: channel.id }} onBack={() => dialog.current?.close()} />}
+      </dialog>
       {/* 底部操作栏 */}
       <div className="hcc-foot">
         <button type="button" className="hcc-btn" onClick={() => setJobsOpen(true)}>
@@ -445,6 +465,7 @@ export function ComfyChannelEditor({ channel, onChange, onCloseSettings }: Chann
       <MixedContentDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <LimitsDialog open={limitsOpen} onClose={() => setLimitsOpen(false)} />
       <TaskHistoryDrawer
+        key={channel.id + channel.baseUrl + authMode}
         open={jobsOpen}
         channelId={channel.id}
         baseUrl={channel.baseUrl}

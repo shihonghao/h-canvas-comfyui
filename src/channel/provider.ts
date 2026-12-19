@@ -124,7 +124,7 @@ export const comfyChannelProvider: PluginChannelProvider = {
             createdAt: job.createdAt,
           }),
         onJobStatus: (promptId, status) => {
-          void updateJobStatus(promptId, status);
+          void updateJobStatus(channel.id, address(channel.baseUrl), promptId, status);
         },
       },
     );

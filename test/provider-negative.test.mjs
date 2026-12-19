@@ -91,3 +91,21 @@ test("saved models advertise bindings and apply canvas > default > original thro
   ]) await api.provider.generateImages({ ...input, ...params });
   assert.deepEqual(submitted, ["canvas", "default", "default", "original", "original"]);
 });
+
+test("local history isolates identical prompt IDs by channel and address", async (t) => {
+  const data = new Map();
+  await api.initWorkspaceStore({
+    async get(key) { return data.get(key); },
+    async set(key, value) { data.set(key, value); },
+  });
+  t.after(api.disposeWorkspaceStore);
+  const job = { promptId: "same", channelId: "a", baseUrl: "https://one.invalid", status: "submitted" };
+  await api.recordAcceptedJob(job);
+  await api.recordAcceptedJob({ ...job, channelId: "b" });
+  await api.recordAcceptedJob({ ...job, baseUrl: "https://two.invalid" });
+  await api.updateJobStatus("a", job.baseUrl, "same", "completed");
+  assert.deepEqual(api.getJobsByChannel("a", job.baseUrl + "/"), [{ ...job, status: "completed" }]);
+  assert.equal(api.getJobsByChannel("b", job.baseUrl)[0].status, "submitted");
+  assert.equal(api.getJobsByChannel("a", "https://two.invalid")[0].status, "submitted");
+  assert.deepEqual(api.getJobsByChannel("a", "https://other.invalid"), []);
+});

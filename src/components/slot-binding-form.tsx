@@ -1,3 +1,4 @@
+import { Dropdown } from "./dropdown";
 import { choices } from "../core/index.mjs";
 import type { ComfyWorkflowRecord, SlotPair } from "../types";
 import { CrosshairIcon, GitForkIcon, MinusIcon, PlusIcon } from "./icons";
@@ -73,12 +74,12 @@ export function SlotBindingForm({
       {/* 正向提示词 */}
       <div className="hcc-bind-row">
         <span>正向提示词</span>
-        <select
+        <Dropdown
           className="hcc-select hcc-small"
           aria-label="正向提示词槽位"
           value={promptVal}
-          onChange={(e) => {
-            const pair: SlotPair = e.target.value ? (JSON.parse(e.target.value) as SlotPair) : ["", ""];
+          onChange={(value) => {
+            const pair: SlotPair = value ? (JSON.parse(value) as SlotPair) : ["", ""];
             onChangeSlots({ ...workflow.slots, prompt: pair });
           }}
         >
@@ -88,7 +89,7 @@ export function SlotBindingForm({
               #{item.nodeId} · {item.classType} → {item.inputKey}
             </option>
           ))}
-        </select>
+        </Dropdown>
         <strong className="hcc-small hcc-blue" style={{ textAlign: "right" }}>
           {promptScore}%
         </strong>
@@ -114,14 +115,14 @@ export function SlotBindingForm({
       <div className="hcc-col hcc-gap-sm">
         <label className="hcc-small" htmlFor="hcc-negative-slot">负向提示词（非必填，可不绑定节点）</label>
         <div className="hcc-row">
-          <select
+          <Dropdown
             id="hcc-negative-slot"
             className="hcc-select hcc-small"
             aria-label="负向提示词槽位"
             value={negativeVal}
-            onChange={(e) => onChangeSlots({
+            onChange={(value) => onChangeSlots({
               ...workflow.slots,
-              negative: e.target.value ? JSON.parse(e.target.value) : undefined,
+              negative: value ? JSON.parse(value) : undefined,
             })}
           >
             <option value="">{opts.negative.length > 1 ? "不绑定 · 有多个候选，请按需手选" : "不绑定"}</option>
@@ -130,7 +131,7 @@ export function SlotBindingForm({
                 #{item.nodeId} · {item.classType} → {item.inputKey}
               </option>
             ))}
-          </select>
+          </Dropdown>
           <button
             type="button"
             className="hcc-btn hcc-btn-icon hcc-muted"
@@ -168,11 +169,11 @@ export function SlotBindingForm({
         return (
           <div key={`${idx}-${val}`} className="hcc-bind-row">
             <span>参考图 {idx + 1}</span>
-            <select
+            <Dropdown
               className="hcc-select hcc-small"
               aria-label={`参考图 ${idx + 1} 槽位`}
               value={val}
-              onChange={(e) => handleUpdateRef(idx, e.target.value)}
+              onChange={(value) => handleUpdateRef(idx, value)}
             >
               <option value="">请选择参考图节点</option>
               {available.map((item) => (
@@ -180,7 +181,7 @@ export function SlotBindingForm({
                   #{item.nodeId} · {item.classType} → {item.inputKey}
                 </option>
               ))}
-            </select>
+            </Dropdown>
             <strong className="hcc-small hcc-violet" style={{ textAlign: "right" }}>
               {score}%
             </strong>
@@ -215,11 +216,11 @@ export function SlotBindingForm({
       {/* 输出节点 */}
       <div className="hcc-bind-row">
         <span>输出节点</span>
-        <select
+        <Dropdown
           className="hcc-select hcc-small"
           aria-label="输出节点槽位"
           value={outputVal}
-          onChange={(e) => onChangeSlots({ ...workflow.slots, output: e.target.value })}
+          onChange={(value) => onChangeSlots({ ...workflow.slots, output: value })}
         >
           <option value="">{opts.output.length ? "请选择输出节点" : "未识别到 SaveImage/PreviewImage"}</option>
           {opts.output.map((item) => (
@@ -227,7 +228,7 @@ export function SlotBindingForm({
               #{item.nodeId} · {item.classType} → images
             </option>
           ))}
-        </select>
+        </Dropdown>
         <strong className="hcc-small hcc-good" style={{ textAlign: "right" }}>
           {outputScore}%
         </strong>
@@ -247,27 +248,27 @@ export function SlotBindingForm({
       <div className="hcc-grid-2">
         <label className="hcc-field-label">
           尺寸策略
-          <select
+          <Dropdown
             className="hcc-select"
             aria-label="尺寸策略"
             value={workflow.overrideSize ? "canvas" : "keep"}
-            onChange={(e) => onChangeMeta({ overrideSize: e.target.value === "canvas" })}
+            onChange={(value) => onChangeMeta({ overrideSize: value === "canvas" })}
           >
             <option value="keep">保持工作流原值</option>
             <option value="canvas">跟随画布尺寸</option>
-          </select>
+          </Dropdown>
         </label>
         <label className="hcc-field-label">
           种子策略
-          <select
+          <Dropdown
             className="hcc-select"
             aria-label="种子策略"
             value={workflow.randomizeSeed ? "random" : "keep"}
-            onChange={(e) => onChangeMeta({ randomizeSeed: e.target.value === "random" })}
+            onChange={(value) => onChangeMeta({ randomizeSeed: value === "random" })}
           >
             <option value="random">每次随机</option>
             <option value="keep">保持工作流原值</option>
-          </select>
+          </Dropdown>
         </label>
       </div>
 

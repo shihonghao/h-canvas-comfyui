@@ -1,3 +1,4 @@
+import { Dropdown } from "../dropdown";
 import { choices, findModelParamNodes } from "../../core/index.mjs";
 import type { ComfyWorkflowRecord, SlotPair } from "../../types";
 import { ArrowLeftIcon, ArrowRightIcon, CrosshairIcon, XIcon } from "../icons";
@@ -97,31 +98,31 @@ export function FlowNodeDrawer({
             {currentBadge ? <span className={`hcc-tag ${colorCls}`}>{currentBadge}</span> : null}
           </div>
           {assignOptions.length > 1 && (
-            <select
+            <Dropdown
               className="hcc-select"
               aria-label="画布槽位指派"
               value={assignedRole}
-              onChange={(e) => onOverrideSlot(nodeId, e.target.value)}
+              onChange={(value) => onOverrideSlot(nodeId, value)}
             >
               {assignOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
-            </select>
+            </Dropdown>
           )}
           {(negativeFields.length > 0 || negativeKey) && (
             <label className="hcc-field-label">
               负向提示词（非必填，可不绑定节点）
-              <select
+              <Dropdown
                 className="hcc-select"
                 aria-label="负向提示词指派"
                 value={negativeKey}
-                onChange={(e) => onOverrideSlot(nodeId, `negative:${e.target.value}`)}
+                onChange={(value) => onOverrideSlot(nodeId, `negative:${value}`)}
               >
                 <option value="">未指派</option>
                 {negativeFields.map(({ inputKey }) => (
                   <option key={inputKey} value={inputKey}>负向提示词 · {inputKey}</option>
                 ))}
-              </select>
+              </Dropdown>
             </label>
           )}
           <span className="hcc-small hcc-muted">
@@ -141,11 +142,11 @@ export function FlowNodeDrawer({
                 <strong className="hcc-small">{m.label} 权重</strong>
                 <span className="hcc-small hcc-muted hcc-push">{m.inputKey}</span>
               </div>
-              <select
+              <Dropdown
                 className="hcc-select hcc-mono"
                 aria-label={`抽屉 ${m.label} 权重`}
                 value={m.currentValue}
-                onChange={(e) => onUpdateNodeInput(m.nodeId, m.inputKey, e.target.value)}
+                onChange={(value) => onUpdateNodeInput(m.nodeId, m.inputKey, value)}
               >
                 {!items.some((it) => it.name === m.currentValue) && m.currentValue ? (
                   <option value={m.currentValue}>{m.currentValue}</option>
@@ -158,7 +159,7 @@ export function FlowNodeDrawer({
                     </option>
                   );
                 })}
-              </select>
+              </Dropdown>
             </div>
           );
         })}
