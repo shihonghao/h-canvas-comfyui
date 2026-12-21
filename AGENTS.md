@@ -1,1 +1,1 @@
-项目记忆在 ~/.orca/team-memory/projects/h-canvas-comfyui/
+项目记忆在 ~/.orca/bot-team/projects/h-canvas-comfyui/
